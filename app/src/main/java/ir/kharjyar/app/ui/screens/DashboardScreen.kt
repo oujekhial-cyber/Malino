@@ -803,8 +803,6 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                 }
             }
 
-            item { HomeShortcuts(viewModel, nav) }
-
             // ---------- نیازمند بررسی ----------
             if (reviewCount > 0) {
                 item {
