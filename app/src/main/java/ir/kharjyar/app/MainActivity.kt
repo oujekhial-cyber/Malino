@@ -60,6 +60,11 @@ class MainActivity : FragmentActivity() {
                         runCatching {
                             ir.kharjyar.app.core.sms.UnreadBankSmsRecovery.scanOnAppOpen(applicationContext)
                         }
+                        runCatching {
+                            // پیامک‌های شهروندی (جریمه/قبض/بیمه) هم که هنگام بسته‌بودن به
+                            // SmsReceiver نرسیده‌اند هنگام باز شدن برنامه بازیابی می‌شوند.
+                            ir.kharjyar.app.core.sms.CivicSmsRecovery.scan(applicationContext)
+                        }
                     }
                 }
                 else -> {}

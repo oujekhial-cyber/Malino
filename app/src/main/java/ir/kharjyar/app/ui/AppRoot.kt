@@ -589,6 +589,7 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                 composable("reminders") { RemindersScreen(viewModel, navController) }
                 composable("reminders/{focusId}") { entry -> RemindersScreen(viewModel, navController, entry.arguments?.getString("focusId")?.toLongOrNull()) }
                 composable("civicCenter") { CivicCenterScreen(viewModel) }
+                composable("civicCenter/{kind}") { entry -> CivicCenterScreen(viewModel, entry.arguments?.getString("kind")?.toIntOrNull()) }
                 composable("vehicles") { VehiclesScreen(viewModel) }
                 composable("profile") { ProfileScreen(viewModel, navController) }
                 composable("blockedSenders") { BlockedSendersScreen(viewModel) }

@@ -96,6 +96,8 @@ object Notifier {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_DEST, "civicCenter")
+            // لمس اعلان مستقیم بخش «جرائم راهنمایی و رانندگی» را باز می‌کند، نه فهرست کل.
+            putExtra(EXTRA_ROUTE, "civicCenter/${ir.kharjyar.app.data.db.CivicMessageKind.TRAFFIC_FINE}")
         }
         val pi = PendingIntent.getActivity(context, (messageId xor 0x46494E45L).toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val detail = buildString {

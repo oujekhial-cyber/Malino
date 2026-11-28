@@ -48,9 +48,12 @@ private const val BILL_ALL="همه"
 private val utilityBillTypes=listOf("آب","برق","گاز","تلفن","سایر")
 
 @Composable
-fun CivicCenterScreen(vm:AppViewModel){
+fun CivicCenterScreen(vm:AppViewModel,initialKind:Int?=null){
  val dao=vm.repo.db.civicDao();val messages by dao.observeMessages().collectAsState(initial=emptyList());val utilityBills by dao.observeUtilityBills().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val scope=rememberCoroutineScope()
- var selectedKind by remember{mutableStateOf<Int?>(null)};var entry by remember{mutableStateOf<Int?>(null)};var chooser by remember{mutableStateOf(false)};var utilityFilter by remember{mutableStateOf(BILL_ALL)};var showRationCard by remember{mutableStateOf(false)}
+ // ورود به این بخش پیامک‌های شهروندی خوانده‌نشده (جریمه/قبض/بیمه) را که
+ // SmsReceiver هنگام بسته‌بودن برنامه اجرا نشده بازیابی می‌کند.
+ val context=LocalContext.current;LaunchedEffect(Unit){runCatching{ir.kharjyar.app.core.sms.CivicSmsRecovery.scan(context)}}
+ var selectedKind by remember{mutableStateOf<Int?>(initialKind?.takeIf{it in 0..3})};var entry by remember{mutableStateOf<Int?>(null)};var chooser by remember{mutableStateOf(false)};var utilityFilter by remember{mutableStateOf(BILL_ALL)};var showRationCard by remember{mutableStateOf(false)}
  BackHandler(enabled=entry!=null||selectedKind!=null||showRationCard){if(showRationCard)showRationCard=false else if(entry!=null)entry=null else selectedKind=null}
  if(showRationCard){RationCardHub{showRationCard=false};return}
  if(entry==ENTRY_UTILITY_BILL){CivicBillEntry(vm,{entry=null},{entry=null});return}
