@@ -12,6 +12,6 @@ class BatteryExemptionGuardTest {
   assertTrue(helper.contains("ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
   assertTrue(helper.contains("isIgnoringBatteryOptimizations"))
   assertTrue(helper.contains("KEY_ASKED"))
-  assertTrue(helper.contains("ACTION_IGNORE_BATTERY_OPTIMIZATIONS_SETTINGS"))
+  assertTrue(helper.contains("ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS"))
  }
 }

@@ -31,7 +31,7 @@ object BatteryExemption {
         runCatching { app.startActivity(direct) }.onFailure {
             runCatching {
                 app.startActivity(
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATIONS_SETTINGS)
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }

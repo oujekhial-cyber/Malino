@@ -117,7 +117,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                                 val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
                                 Column(
                                     Modifier.weight(1f).fillMaxWidth().clickable { day = PersianDate(month.year, month.month, n) }.padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterVertically,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Box(
