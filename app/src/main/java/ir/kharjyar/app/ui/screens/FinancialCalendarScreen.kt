@@ -1,19 +1,17 @@
 package ir.kharjyar.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +31,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,12 +42,29 @@ import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.ui.AppViewModel
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
 
-// Pointer deltas use physical screen coordinates, independent of RTL layout.
-internal fun financialCalendarSwipeDelta(distancePx: Float, thresholdPx: Float): Int = when {
-    distancePx >= thresholdPx -> 1
-    distancePx <= -thresholdPx -> -1
-    else -> 0
+// The Jalali conversion supports years through 3177. Each page is one full month.
+internal const val FINANCIAL_CALENDAR_PAGE_COUNT = 3177 * 12
+internal fun financialCalendarPage(year: Int, month: Int): Int = (year - 1) * 12 + month - 1
+internal fun financialCalendarMonth(page: Int): PersianDate = PersianDate(page / 12 + 1, page % 12 + 1, 1)
+
+/** Full-width pages track the finger and snap to a single month when released. */
+@Composable
+internal fun FinancialMonthPager(state: PagerState, modifier: Modifier = Modifier, pageContent: @Composable (Int) -> Unit) {
+    val reverse = LocalLayoutDirection.current == LayoutDirection.Ltr
+    HorizontalPager(
+        state = state,
+        modifier = modifier,
+        pageSize = PageSize.Fill,
+        reverseLayout = reverse,
+        verticalAlignment = Alignment.Top,
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = state,
+            snapAnimationSpec = tween(650, easing = FastOutSlowInEasing),
+            snapPositionalThreshold = 0.25f
+        )
+    ) { page -> pageContent(page) }
 }
 
 private data class CalendarItem(val time: Long, val title: String, val sub: String, val route: String, val type: String, val status: String? = null)
@@ -77,7 +93,16 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     val settings by vm.settings.collectAsState()
     var day by remember { mutableStateOf(PersianDate.today()) }
     val month = day.firstOfMonth()
-    val monthKey = month.year * 12 + month.month - 1
+    val pagerState = rememberPagerState(initialPage = financialCalendarPage(day.year, day.month)) { FINANCIAL_CALENDAR_PAGE_COUNT }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val target = financialCalendarMonth(page)
+            if (day.year != target.year || day.month != target.month) {
+                day = PersianDate(target.year, target.month, minOf(day.day, target.monthLength()))
+            }
+        }
+    }
     val today = PersianDate.today()
     fun display(amount: Long) = if (settings.amountsVisible) Money.format(amount, settings.moneyUnit) else "••••••"
     val events = buildList {
@@ -91,8 +116,8 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     }
     val dayEvents = events.filter { PersianDate.fromMillis(it.time).day == day.day && PersianDate.fromMillis(it.time).let { p -> p.year == month.year && p.month == month.month } }.sortedBy { it.time }
     fun shiftMonth(delta: Int) {
-        val target = month.plusMonths(delta)
-        day = PersianDate(target.year, target.month, minOf(day.day, target.monthLength()))
+        val target = (pagerState.currentPage + delta).coerceIn(0, FINANCIAL_CALENDAR_PAGE_COUNT - 1)
+        scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(650, easing = FastOutSlowInEasing)) }
     }
     Column(
         Modifier
@@ -113,39 +138,17 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                 CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
             }
         }
-        // کشیدن از چپ به راست: ماه بعد؛ از راست به چپ: ماه قبل.
+        // کشیدن به راست ماه بعد و کشیدن به چپ ماه قبل را همراه انگشت حرکت می‌دهد.
         Card(
-            Modifier.fillMaxWidth().pointerInput(monthKey) {
-                var total = 0f
-                val threshold = 56.dp.toPx()
-                detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragEnd = {
-                        val delta = financialCalendarSwipeDelta(total, threshold)
-                        if (delta != 0) shiftMonth(delta)
-                        total = 0f
-                    },
-                    onDragCancel = { total = 0f },
-                    onHorizontalDrag = { change, amount -> change.consume(); total += amount }
-                )
-            },
+            Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 7.dp)
         ) {
-            AnimatedContent(
-                targetState = monthKey,
-                transitionSpec = {
-                    val forward = targetState > initialState
-                    (slideInHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) -it / 4 else it / 4 } +
-                        fadeIn(animationSpec = tween(650, easing = FastOutSlowInEasing))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) it / 4 else -it / 4 } +
-                            fadeOut(animationSpec = tween(450)))
-                }
-            ) { key ->
-                val vy = key / 12
-                val vm = key % 12 + 1
-                val displayMonth = PersianDate(vy, vm, 1)
+            FinancialMonthPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+                val displayMonth = financialCalendarMonth(page)
+                val vy = displayMonth.year
+                val vm = displayMonth.month
                 val monthEvents = events.filter { e -> PersianDate.fromMillis(e.time).let { p -> p.year == vy && p.month == vm } }
                 Column(
                     Modifier.fillMaxWidth()
@@ -194,7 +197,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                                     val isToday = n == today.day && vy == today.year && vm == today.month
                                     val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
                                     Column(
-                                        Modifier.weight(1f).fillMaxWidth().clickable { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
+                                        Modifier.weight(1f).fillMaxWidth().clickable(enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage) { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
