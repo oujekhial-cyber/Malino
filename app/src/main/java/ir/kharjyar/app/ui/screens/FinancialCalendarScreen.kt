@@ -127,7 +127,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             AnimatedContent(
                 targetState = monthKey,
                 transitionSpec = {
-                    val forward = targetState > currentState
+                    val forward = targetState > initialState
                     (slideInHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) -it / 4 else it / 4 } +
                         fadeIn(animationSpec = tween(650, easing = FastOutSlowInEasing))) togetherWith
                         (slideOutHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) it / 4 else -it / 4 } +
