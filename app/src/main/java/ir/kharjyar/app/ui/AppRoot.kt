@@ -271,7 +271,6 @@ private val drawerEntries = listOf(
     DrawerEntry("transactions", "تراکنش‌ها", Icons.AutoMirrored.Filled.ReceiptLong),
     DrawerEntry("reports", "گزارش‌ها", Icons.Filled.BarChart),
     DrawerEntry("financialCalendar", "تقویم مالی", Icons.Filled.BarChart),
-    DrawerEntry("globalSearch", "جست‌وجوی سراسری", Icons.Filled.Search),
     DrawerEntry("accounts", "مدیریت حساب‌ها", Icons.Filled.AccountBalance),
     DrawerEntry("categories", "دسته‌بندی‌ها", Icons.Filled.Category),
     DrawerEntry("review", "پیامک‌های بررسی‌نشده", Icons.Filled.RateReview, badge = true),

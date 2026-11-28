@@ -1,8 +1,17 @@
 package ir.kharjyar.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +69,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     val settings by vm.settings.collectAsState()
     var day by remember { mutableStateOf(PersianDate.today()) }
     val month = day.firstOfMonth()
+    val monthKey = month.year * 12 + month.month - 1
     val today = PersianDate.today()
     fun display(amount: Long) = if (settings.amountsVisible) Money.format(amount, settings.moneyUnit) else "••••••"
     val events = buildList {
@@ -70,8 +81,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
         }
         reminders.filter { it.enabled }.forEach { add(CalendarItem(it.nextAt, it.title, "یادآور • ${it.category}", "reminders/${it.id}", "reminder")) }
     }
-    val monthEvents = events.filter { PersianDate.fromMillis(it.time).let { p -> p.year == month.year && p.month == month.month } }
-    val dayEvents = monthEvents.filter { PersianDate.fromMillis(it.time).day == day.day }.sortedBy { it.time }
+    val dayEvents = events.filter { PersianDate.fromMillis(it.time).day == day.day && PersianDate.fromMillis(it.time).let { p -> p.year == month.year && p.month == month.month } }.sortedBy { it.time }
     fun shiftMonth(delta: Int) {
         val target = month.plusMonths(delta)
         day = PersianDate(target.year, target.month, minOf(day.day, target.monthLength()))
@@ -84,63 +94,96 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // سرتیتر: عنوان در سمت راست، نام ماه وسط، دکمه‌های گرد ناوبری سمت چپ
+        // سرتیتر: عنوان در سمت راست، نام ماه وسط، دکمه‌های گرد ناوبری سمت چپ (ماه بعد ‹ ، ماه قبل ›)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("تقویم مالی", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
             Spacer(Modifier.weight(1f))
             Text("${month.monthName()} ${Digits.toPersian(month.year.toString())}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
                 CircleMonthButton(Icons.Filled.ChevronRight, "ماه قبل") { shiftMonth(-1) }
+                CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
             }
         }
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth()) {
-                    listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                    }
+        // کشیدن به چپ: ماه بعد؛ کشیدن به راست: ماه قبل؛ تعویض ماه با انیمیشن آهسته و ملایم
+        Card(
+            Modifier.fillMaxWidth().pointerInput(monthKey) {
+                var total = 0f
+                val threshold = 56.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (total <= -threshold) shiftMonth(1)
+                        else if (total >= threshold) shiftMonth(-1)
+                        total = 0f
+                    },
+                    onHorizontalDrag = { change, amount -> change.consume(); total += amount }
+                )
+            },
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            AnimatedContent(
+                targetState = monthKey,
+                transitionSpec = {
+                    val forward = targetState > currentState
+                    (slideInHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) -it / 4 else it / 4 } +
+                        fadeIn(animationSpec = tween(650, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(650, easing = FastOutSlowInEasing)) { if (forward) it / 4 else -it / 4 } +
+                            fadeOut(animationSpec = tween(450)))
                 }
-                val offset = (month.toLocalDate().dayOfWeek.value + 1) % 7
-                val cells = ((offset + month.monthLength() + 6) / 7) * 7
-                for (week in 0 until cells / 7) {
+            ) { key ->
+                val vy = key / 12
+                val vm = key % 12 + 1
+                val displayMonth = PersianDate(vy, vm, 1)
+                val monthEvents = events.filter { e -> PersianDate.fromMillis(e.time).let { p -> p.year == vy && p.month == vm } }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        for (column in 0..6) {
-                            val n = week * 7 + column - offset + 1
-                            if (n !in 1..month.monthLength()) {
-                                if (n > month.monthLength()) Box(Modifier.weight(1f).height(54.dp).padding(4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)))
-                                else Spacer(Modifier.weight(1f).height(54.dp))
-                            } else {
-                                val selected = n == day.day
-                                val isToday = n == today.day && month.month == today.month && month.year == today.year
-                                val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
-                                Column(
-                                    Modifier.weight(1f).fillMaxWidth().clickable { day = PersianDate(month.year, month.month, n) }.padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Box(
-                                        Modifier.size(38.dp).then(
-                                            if (selected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
-                                            else if (isToday) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                            else Modifier
-                                        ),
-                                        contentAlignment = Alignment.Center
+                        listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
+                            Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val offset = (displayMonth.toLocalDate().dayOfWeek.value + 1) % 7
+                    val monthLength = displayMonth.monthLength()
+                    val cells = ((offset + monthLength + 6) / 7) * 7
+                    for (week in 0 until cells / 7) {
+                        Row(Modifier.fillMaxWidth()) {
+                            for (column in 0..6) {
+                                val n = week * 7 + column - offset + 1
+                                if (n !in 1..monthLength) {
+                                    if (n > monthLength) Box(Modifier.weight(1f).height(54.dp).padding(4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)))
+                                    else Spacer(Modifier.weight(1f).height(54.dp))
+                                } else {
+                                    val selected = n == day.day && vy == month.year && vm == month.month
+                                    val isToday = n == today.day && vy == today.year && vm == today.month
+                                    val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
+                                    Column(
+                                        Modifier.weight(1f).fillMaxWidth().clickable { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Text(
-                                            Digits.toPersian(n.toString()),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                            color = when {
-                                                selected -> MaterialTheme.colorScheme.onPrimary
-                                                isToday -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                    }
-                                    Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        dotTypes.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(eventAccent(it))) }
+                                        Box(
+                                            Modifier.size(38.dp).then(
+                                                if (selected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+                                                else if (isToday) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                                else Modifier
+                                            ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                Digits.toPersian(n.toString()),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                                color = when {
+                                                    selected -> MaterialTheme.colorScheme.onPrimary
+                                                    isToday -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                        }
+                                        Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            dotTypes.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(eventAccent(it))) }
+                                        }
                                     }
                                 }
                             }

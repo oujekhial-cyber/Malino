@@ -109,6 +109,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     ) {
         
         if (section == null) {
+            SettingsMenuRow("جست‌وجوی سراسری") { nav.navigate("globalSearch") }
             SettingsMenuRow("قالب‌ها") { nav.navigate("settings/appearance") }
             SettingsMenuRow("مدیریت حساب") { nav.navigate("settings/account") }
             SettingsMenuRow("نمایش اعداد و واحد پول") { nav.navigate("settings/numbers") }
