@@ -11,6 +11,12 @@ import kotlinx.coroutines.flow.Flow
  @Query("DELETE FROM notes WHERE id=:id") suspend fun delete(id:Long)
 }
 @Dao interface LoanDao {
+ @Query("SELECT * FROM loans WHERE id=:id AND deletedAt IS NULL") suspend fun loanById(id:Long):LoanEntity?
+ @Query("SELECT * FROM loan_installments WHERE id=:id") suspend fun installmentById(id:Long):LoanInstallmentEntity?
+ @Query("SELECT * FROM loan_installments WHERE loanId=:loanId ORDER BY number") suspend fun installmentsOfLoan(loanId:Long):List<LoanInstallmentEntity>
+ @Query("SELECT COUNT(*) FROM loans WHERE principalTransactionId=:txId AND id!=:loanId") suspend fun otherPrincipalLinks(txId:Long,loanId:Long):Int
+ @Query("SELECT COUNT(*) FROM loan_installments WHERE paymentTransactionId=:txId") suspend fun installmentLinks(txId:Long):Int
+ @Query("SELECT COUNT(*) FROM loan_installments WHERE paymentTransactionId=:txId AND paid=0") suspend fun unpaidInstallmentLinks(txId:Long):Int
  @Query("SELECT * FROM loans") suspend fun allLoansOnce():List<LoanEntity>
  @Query("SELECT * FROM loan_installments") suspend fun allInstallmentsOnce():List<LoanInstallmentEntity>
  @Query("SELECT * FROM loans WHERE deletedAt IS NULL ORDER BY closed, nextDueAt") fun observeLoans():Flow<List<LoanEntity>>

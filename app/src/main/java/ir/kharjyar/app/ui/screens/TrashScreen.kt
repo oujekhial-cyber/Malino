@@ -1,6 +1,8 @@
 package ir.kharjyar.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.room.withTransaction
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -146,8 +148,15 @@ fun TrashScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                                     Button(
                                         onClick = {
                                             scope.launch {
-                                                tx.transferGroupId?.let { viewModel.repo.txDao.restoreTransferFromTrash(it) }
-                                                    ?: viewModel.repo.txDao.restoreFromTrash(tx.id)
+                                                val restored = db.withTransaction {
+                                                    if (db.loanDao().unpaidInstallmentLinks(tx.id) > 0) false
+                                                    else {
+                                                        tx.transferGroupId?.let { viewModel.repo.txDao.restoreTransferFromTrash(it) }
+                                                            ?: viewModel.repo.txDao.restoreFromTrash(tx.id)
+                                                        true
+                                                    }
+                                                }
+                                                if (!restored) Toast.makeText(context, "برای بازگردانی این تراکنش، پرداخت قسط را دوباره ثبت کنید.", Toast.LENGTH_LONG).show()
                                             }
                                         },
                                         modifier = Modifier.weight(1f)

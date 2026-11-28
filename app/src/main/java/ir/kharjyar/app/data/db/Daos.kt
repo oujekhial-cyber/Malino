@@ -151,6 +151,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id AND deletedAt IS NULL")
     suspend fun byId(id: Long): TransactionEntity?
 
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun byIdIncludingTrash(id: Long): TransactionEntity?
+
     @Query("SELECT * FROM transactions WHERE smsId = :smsId AND deletedAt IS NULL LIMIT 1")
     suspend fun bySmsId(smsId: Long): TransactionEntity?
 

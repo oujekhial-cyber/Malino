@@ -1,5 +1,7 @@
 package ir.kharjyar.app.ui.screens
 
+import androidx.room.withTransaction
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -183,7 +185,12 @@ fun TransactionsScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                viewModel.repo.txDao.restore(items)
+                viewModel.repo.db.withTransaction {
+                    items.forEach { item ->
+                        if (viewModel.repo.db.loanDao().unpaidInstallmentLinks(item.id) == 0)
+                            viewModel.repo.txDao.restoreFromTrash(item.id)
+                    }
+                }
             }
         }
     }

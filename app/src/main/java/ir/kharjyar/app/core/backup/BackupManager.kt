@@ -102,6 +102,24 @@ class BackupManager(
         val current = snapshot()
         fun <T, K> merged(backup: List<T>, now: List<T>, key: (T) -> K): List<T> =
             (backup + now).associateBy(key).values.toList()
+        // A row ID may collide across backups. Never let a linked loan/payment point at an
+        // unrelated transaction selected from the other snapshot during a merge.
+        val backupTransactions = payload.transactions.associateBy { it.id }
+        val currentTransactions = current.transactions.associateBy { it.id }
+        fun safeLink(id: Long?, fromCurrent: Boolean): Long? {
+            if (id == null) return null
+            val original = if (fromCurrent) currentTransactions[id] else backupTransactions[id]
+            val selected = currentTransactions[id] ?: backupTransactions[id]
+            return if (original == null || original != selected) null else id
+        }
+        val currentLoanIds = current.loans.mapTo(mutableSetOf()) { it.id }
+        val currentInstallmentIds = current.installments.mapTo(mutableSetOf()) { it.id }
+        val combinedLoans = merged(payload.loans,current.loans){it.id}.map {
+            it.copy(principalTransactionId = safeLink(it.principalTransactionId, it.id in currentLoanIds))
+        }
+        val combinedInstallments = merged(payload.installments,current.installments){it.id}.map {
+            it.copy(paymentTransactionId = safeLink(it.paymentTransactionId, it.id in currentInstallmentIds))
+        }
         val combined = payload.copy(
             createdAt = System.currentTimeMillis(),
             accounts = merged(payload.accounts,current.accounts){it.id}, senders = merged(payload.senders,current.senders){it.id},
@@ -110,7 +128,7 @@ class BackupManager(
             smsQueue = merged(payload.smsQueue,current.smsQueue){it.fingerprint}, blockedSenders = merged(payload.blockedSenders,current.blockedSenders){it.sender}, spamMessages = merged(payload.spamMessages,current.spamMessages){it.fingerprint},
             debtPeople = merged(payload.debtPeople,current.debtPeople){it.id}, debts = merged(payload.debts,current.debts){it.id}, debtPayments = merged(payload.debtPayments,current.debtPayments){it.id},
             checks = merged(payload.checks,current.checks){it.id}, bankBalances = merged(payload.bankBalances,current.bankBalances){it.accountId}, notes = merged(payload.notes,current.notes){it.id},
-            loans = merged(payload.loans,current.loans){it.id}, installments = merged(payload.installments,current.installments){it.id}, assets = merged(payload.assets,current.assets){it.id}, stockSmsDrafts = merged(payload.stockSmsDrafts,current.stockSmsDrafts){it.fingerprint},
+            loans = combinedLoans, installments = combinedInstallments, assets = merged(payload.assets,current.assets){it.id}, stockSmsDrafts = merged(payload.stockSmsDrafts,current.stockSmsDrafts){it.fingerprint},
             assetTrades = merged(payload.assetTrades,current.assetTrades){it.id}, attachments = merged(payload.attachments,current.attachments){it.id}, reminders = merged(payload.reminders,current.reminders){it.id},
             profiles = merged(payload.profiles,current.profiles){it.id}, coveredPeople = merged(payload.coveredPeople,current.coveredPeople){it.id}, vehicles = merged(payload.vehicles,current.vehicles){it.id},
             oilServices = merged(payload.oilServices,current.oilServices){it.id}, utilityBillProfiles = merged(payload.utilityBillProfiles,current.utilityBillProfiles){it.identifier}, civicMessages = merged(payload.civicMessages,current.civicMessages){it.fingerprint},
