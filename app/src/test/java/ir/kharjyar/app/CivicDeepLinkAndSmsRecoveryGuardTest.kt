@@ -20,6 +20,11 @@ class CivicDeepLinkAndSmsRecoveryGuardTest {
   val recovery=File("src/main/java/ir/kharjyar/app/core/sms/CivicSmsRecovery.kt").readText()
   assertTrue(recovery.contains("Notifier.notifyTrafficFine"))
   assertTrue(recovery.contains("read = 0"))
+  assertTrue(recovery.contains("date >= ?"))
+  assertTrue(recovery.contains("civicSmsWindowDays"))
   assertTrue(recovery.contains("CivicSmsClassifier.classify"))
+  assertTrue(screen.contains("بازهٔ بارگذاری پیامک‌ها"))
+  assertTrue(screen.contains("setCivicSmsWindowDays"))
+  assertTrue(screen.contains("force=true"))
  }
 }

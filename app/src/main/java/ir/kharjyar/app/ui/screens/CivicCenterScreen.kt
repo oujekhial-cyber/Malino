@@ -46,10 +46,11 @@ private const val ENTRY_VEHICLE=11
 private const val ENTRY_UTILITY_BILL=12
 private const val BILL_ALL="همه"
 private val utilityBillTypes=listOf("آب","برق","گاز","تلفن","سایر")
+private val civicWindowOptions=listOf("همان روز" to 0,"یک هفته" to 7,"یک ماه" to 30,"شش ماه" to 180,"یک سال" to 365)
 
 @Composable
 fun CivicCenterScreen(vm:AppViewModel,initialKind:Int?=null){
- val dao=vm.repo.db.civicDao();val messages by dao.observeMessages().collectAsState(initial=emptyList());val utilityBills by dao.observeUtilityBills().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val scope=rememberCoroutineScope()
+ val dao=vm.repo.db.civicDao();val messages by dao.observeMessages().collectAsState(initial=emptyList());val utilityBills by dao.observeUtilityBills().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val scope=rememberCoroutineScope();val settings by vm.settings.collectAsState()
  // ورود به این بخش پیامک‌های شهروندی خوانده‌نشده (جریمه/قبض/بیمه) را که
  // SmsReceiver هنگام بسته‌بودن برنامه اجرا نشده بازیابی می‌کند.
  val context=LocalContext.current;LaunchedEffect(Unit){runCatching{ir.kharjyar.app.core.sms.CivicSmsRecovery.scan(context)}}
@@ -63,6 +64,9 @@ fun CivicCenterScreen(vm:AppViewModel,initialKind:Int?=null){
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
    if(selectedKind==null){
     ModernSummaryHero("قبوض شهروندی","پیامک‌های خدماتی و وضعیت رسیدگی",Color(0xFF397BD5),listOf(SummaryMetric("خوانده‌نشده",Digits.toPersian(messages.count{!it.read}.toString()),Color(0xFFE24B57),Icons.Filled.NotificationsActive),SummaryMetric("خوانده‌شده",Digits.toPersian(messages.count{it.read}.toString()),Color(0xFF1B9A61),Icons.Filled.DoneAll)),Icons.Filled.LocationCity)
+    Text("بازهٔ بارگذاری پیامک‌ها",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+    Text("هنگام ورود، فقط پیامک‌های خوانده‌نشدهٔ همین بازه از صندوق پیامک بازیابی می‌شوند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){civicWindowOptions.forEach{(label,days)->FilterChip(settings.civicSmsWindowDays==days,{scope.launch{vm.settingsRepo.setCivicSmsWindowDays(days);ir.kharjyar.app.core.sms.CivicSmsRecovery.scan(context,force=true)}},{Text(label)})}}
     Text("بخش‌ها",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
     sections.forEach{kind->val rows=messages.filter{it.kind==kind};val accent=civicAccent(kind);Card(colors=CardDefaults.cardColors(containerColor=accent.copy(alpha=.10f)),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth().clickable{selectedKind=kind}.border(1.2.dp,accent.copy(.65f),RoundedCornerShape(18.dp))){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(civicSectionTitle(kind),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Text("${Digits.toPersian(rows.size.toString())} مورد • ${Digits.toPersian(rows.count{!it.read}.toString())} جدید",style=MaterialTheme.typography.bodySmall)};Text("←",color=accent,style=MaterialTheme.typography.titleLarge)}}
     }

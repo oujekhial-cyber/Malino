@@ -54,6 +54,9 @@ enum class WidgetAlign { START, CENTER, END }
 /** جای عمودی متن‌های ویجت: بالا، وسط یا پایین. */
 enum class WidgetVAlign { TOP, CENTER, BOTTOM }
 
+/** بازه‌های مجاز بارگذاری پیامک‌های شهروندی بر حسب روز؛ صفر = فقط روز جاری. */
+val CIVIC_SMS_WINDOWS = listOf(0, 7, 30, 180, 365)
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val palette: Palette = Palette.SAKURA,
@@ -129,7 +132,9 @@ data class AppSettings(
     /** قابلیت آنلاین آزمایشی؛ پیش‌فرض خاموش است و کلید آن جداگانه در Keystore می‌ماند. */
     val experimentalAiEnabled: Boolean = false,
     /** ثبت خودکار فقط پس از تکمیل همه فیلدهای اجباری؛ پیش‌فرض خاموش. */
-    val aiAutoRegisterEnabled: Boolean = false
+    val aiAutoRegisterEnabled: Boolean = false,
+    /** بازهٔ بارگذاری پیامک‌های خوانده‌نشدهٔ شهروندی از صندوق پیامک؛ پیش‌فرض یک سال. */
+    val civicSmsWindowDays: Int = 365
 )
 
 class SettingsRepository(private val context: Context) {
@@ -185,6 +190,7 @@ class SettingsRepository(private val context: Context) {
         val W_TITLE_OFFSET_Y = intPreferencesKey("w_title_offset_y")
         val EXPERIMENTAL_AI_ENABLED = booleanPreferencesKey("experimental_ai_enabled")
         val AI_AUTO_REGISTER_ENABLED = booleanPreferencesKey("ai_auto_register_enabled")
+        val CIVIC_SMS_WINDOW_DAYS = intPreferencesKey("civic_sms_window_days")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -242,7 +248,8 @@ class SettingsRepository(private val context: Context) {
             widgetClockOffsetY = (p[Keys.W_CLOCK_OFFSET_Y] ?: 0).coerceIn(-40, 40),
             widgetTitleOffsetY = (p[Keys.W_TITLE_OFFSET_Y] ?: 0).coerceIn(-40, 40),
             experimentalAiEnabled = p[Keys.EXPERIMENTAL_AI_ENABLED] ?: false,
-            aiAutoRegisterEnabled = p[Keys.AI_AUTO_REGISTER_ENABLED] ?: false
+            aiAutoRegisterEnabled = p[Keys.AI_AUTO_REGISTER_ENABLED] ?: false,
+            civicSmsWindowDays = (p[Keys.CIVIC_SMS_WINDOW_DAYS] ?: 365).let { v -> if (v in CIVIC_SMS_WINDOWS) v else 365 }
         )
     }
 
@@ -312,6 +319,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetTitleOffsetY(v: Int) = edit { it[Keys.W_TITLE_OFFSET_Y] = v.coerceIn(-40, 40) }
     suspend fun setExperimentalAiEnabled(v: Boolean) = edit { it[Keys.EXPERIMENTAL_AI_ENABLED] = v }
     suspend fun setAiAutoRegisterEnabled(v: Boolean) = edit { it[Keys.AI_AUTO_REGISTER_ENABLED] = v }
+    suspend fun setCivicSmsWindowDays(v: Int) = edit { it[Keys.CIVIC_SMS_WINDOW_DAYS] = if (v in CIVIC_SMS_WINDOWS) v else 365 }
 
     /** تمام انتخاب‌های کاربر برای بازیابی کامل پس از نصب مجدد. */
     suspend fun exportForBackup(): Map<String, String> {
@@ -333,7 +341,7 @@ class SettingsRepository(private val context: Context) {
             "w_title_valign" to s.widgetTitleVAlign.name, "w_clock_valign" to s.widgetClockVAlign.name, "w_dates_below" to s.widgetDatesBelowClock.toString(),
             "w_clock_offset_y" to s.widgetClockOffsetY.toString(), "w_title_offset_y" to s.widgetTitleOffsetY.toString(),
             "category_budgets" to encodeCategoryBudgets(s.categoryBudgets), "home_shortcuts" to s.homeShortcuts.joinToString(","),
-            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context)
+            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context), "civic_sms_window_days" to s.civicSmsWindowDays.toString()
         )
     }
 
@@ -362,6 +370,7 @@ class SettingsRepository(private val context: Context) {
             map["dashboard_account_order"]?.let { p[Keys.DASHBOARD_ACCOUNT_ORDER]=it }; map["vehicle_order"]?.let { p[Keys.VEHICLE_ORDER]=it }; enum("w_title_align",Keys.W_TITLE_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_align",Keys.W_VALUES_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_valign",Keys.W_VALUES_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_align",Keys.W_CLOCK_ALIGN,WidgetAlign.entries.toTypedArray())
             enum("w_title_valign",Keys.W_TITLE_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_valign",Keys.W_CLOCK_VALIGN,WidgetVAlign.entries.toTypedArray()); bool("w_dates_below",Keys.W_DATES_BELOW)
             int("w_clock_offset_y",Keys.W_CLOCK_OFFSET_Y,-40..40); int("w_title_offset_y",Keys.W_TITLE_OFFSET_Y,-40..40)
+            int("civic_sms_window_days",Keys.CIVIC_SMS_WINDOW_DAYS,0..365)
         }
         map["weather_city"]?.takeIf { it.isNotBlank() }?.let { ir.kharjyar.app.weather.WeatherService.setCity(context, it) }
     }

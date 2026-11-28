@@ -27,6 +27,10 @@ object CivicSmsClassifier {
         "کارفرما", "حق بیمه", "بیمه‌شده", "بیمه شده", "بیمه شدگان", "کارنامه بیمه",
         "پرونده الکترونیک", "نسخه الکترونیک"
     )
+    // واژه‌های قبض با فهرست UtilityBillMatcher هم‌راستا هستند تا پیامک‌هایی مثل
+    // «صورتحساب گاز» یا «بدهی دوره برق» هم تشخیص داده شوند.
+    private val billWords = listOf("قبض", "شناسه قبض", "شناسه پرداخت", "مهلت پرداخت", "بدهی دوره", "صورتحساب", "صورت حساب")
+    private val serviceWords = listOf("آب", "برق", "گاز", "توانیر", "آبفا", "فاضلاب")
 
     fun classify(sender: String, body: String): Int? {
         val t = (sender + " " + body).lowercase()
@@ -34,7 +38,7 @@ object CivicSmsClassifier {
             listOf("عدل ایران", "adliran", "adl-iran", "ثنا", "ابلاغیه", "ابلاغ الکترونیک", "قوه قضاییه").any(t::contains) -> CivicMessageKind.ADLIRAN
             isTrafficFine(body, t) -> CivicMessageKind.TRAFFIC_FINE
             isInsurance(t) -> CivicMessageKind.INSURANCE
-            (listOf("قبض", "شناسه قبض", "شناسه پرداخت", "مهلت پرداخت").any(t::contains) && listOf("آب", "برق", "گاز", "توانیر", "آبفا").any(t::contains)) -> CivicMessageKind.UTILITY_BILL
+            billWords.any(t::contains) && serviceWords.any(t::contains) -> CivicMessageKind.UTILITY_BILL
             else -> null
         }
     }

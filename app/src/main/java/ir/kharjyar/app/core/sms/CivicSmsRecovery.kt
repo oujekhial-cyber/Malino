@@ -11,6 +11,8 @@ import ir.kharjyar.app.data.db.CivicMessageKind
 import ir.kharjyar.app.notify.Notifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * بازیابی پیامک‌های شهروندی (جریمه، قبض، بیمه، ابلاغیه) خوانده‌نشده‌ای که
@@ -18,27 +20,31 @@ import kotlinx.coroutines.withContext
  * fingerprint پیام زنده را طی می‌کند؛ تکرارها به‌لطف ایندکس یکتای
  * fingerprint نادیده گرفته می‌شوند و جریمهٔ تازه مانند مسیر زنده اعلان می‌سازد.
  * وضعیت read پیامک در صندوق پیامک تغییر نمی‌کند.
+ * بازهٔ بارگذاری از تنظیم کاربر (civicSmsWindowDays) می‌آید: روز جاری تا یک سال.
  */
 object CivicSmsRecovery {
     private const val MAX_ROWS = 200
     @Volatile private var lastScanAt = 0L
 
-    suspend fun scan(context: Context) {
+    suspend fun scan(context: Context, force: Boolean = false) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return
         val now = System.currentTimeMillis()
         synchronized(this) {
             // رفت‌وبرگشت سریع بین برنامه‌ها نباید صندوق پیامک را پی‌درپی اسکن کند.
-            if (now - lastScanAt < 60_000L) return
+            if (!force && now - lastScanAt < 60_000L) return
             lastScanAt = now
         }
         val app = context.applicationContext as? KharjYarApp ?: return
+        val windowDays = app.settings.current().civicSmsWindowDays
+        val sinceMs = LocalDate.now().minusDays(windowDays.toLong())
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         withContext(Dispatchers.IO) {
             val messages = ArrayList<PhoneSms>()
             context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf("_id", "address", "body", "date"),
-                "read = 0",
-                null,
+                "read = 0 AND date >= ?",
+                arrayOf(sinceMs.toString()),
                 "date DESC"
             )?.use { cursor ->
                 while (cursor.moveToNext() && messages.size < MAX_ROWS) {
@@ -55,12 +61,13 @@ object CivicSmsRecovery {
                 runCatching {
                     val registeredBillId = if (UtilityBillMatcher.looksLikeBillMessage(sms.body))
                         UtilityBillMatcher.uniqueProfileId(sms.body, civicDao.allUtilityBillsOnce()) else null
+                    // قبض بدون شناسهٔ ثبت‌شده هم درج می‌شود (utilityBillId خالی می‌ماند)؛
+                    // فقط باید شبیه پیامک قبض باشد تا تبلیغات عادی وارد نشود.
                     val kind = if (registeredBillId != null) CivicMessageKind.UTILITY_BILL
                         else CivicSmsClassifier.classify(sms.sender, sms.body)
+                            ?: if (UtilityBillMatcher.looksLikeBillMessage(sms.body)) CivicMessageKind.UTILITY_BILL else null
                     if (kind == null) return@forEach
                     val utilityBillId = if (kind == CivicMessageKind.UTILITY_BILL) registeredBillId else null
-                    // قبض ناشناس وارد هیچ محل حدسی نمی‌شود؛ ابتدا باید شناسه‌اش معرفی شده باشد.
-                    if (kind == CivicMessageKind.UTILITY_BILL && utilityBillId == null) return@forEach
                     val vehicleId = if (kind == CivicMessageKind.TRAFFIC_FINE)
                         IranianPlateMatcher.uniqueVehicleId(sms.body, civicDao.allVehiclesOnce()) else null
                     val civicMessageId = civicDao.insertMessage(
