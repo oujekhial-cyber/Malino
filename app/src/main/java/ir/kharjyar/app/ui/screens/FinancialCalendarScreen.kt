@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,9 @@ import kotlinx.coroutines.launch
 internal const val FINANCIAL_CALENDAR_PAGE_COUNT = 3177 * 12
 internal fun financialCalendarPage(year: Int, month: Int): Int = (year - 1) * 12 + month - 1
 internal fun financialCalendarMonth(page: Int): PersianDate = PersianDate(page / 12 + 1, page % 12 + 1, 1)
+// Saturday is column zero; the grid is explicitly RTL so the first column is on the right.
+internal fun financialCalendarStartColumn(month: PersianDate): Int =
+    (month.firstOfMonth().toLocalDate().dayOfWeek.value + 1) % 7
 
 /** Full-width pages track the finger and snap to a single month when released. */
 @Composable
@@ -139,8 +143,6 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
         ) {
             FinancialMonthPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
                 val displayMonth = financialCalendarMonth(page)
-                val vy = displayMonth.year
-                val vm = displayMonth.month
                 val monthEvents = calendarEventsInMonth(events, displayMonth)
                 Column(
                     Modifier.fillMaxWidth()
@@ -169,91 +171,11 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth()) {
-                        listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
-                            Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    val offset = (displayMonth.toLocalDate().dayOfWeek.value + 1) % 7
-                    val monthLength = displayMonth.monthLength()
-                    val cells = ((offset + monthLength + 6) / 7) * 7
-                    for (week in 0 until cells / 7) {
-                        Row(Modifier.fillMaxWidth()) {
-                            for (column in 0..6) {
-                                val n = week * 7 + column - offset + 1
-                                if (n !in 1..monthLength) {
-                                    if (n > monthLength) Box(Modifier.weight(1f).height(54.dp).padding(4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)))
-                                    else Spacer(Modifier.weight(1f).height(54.dp))
-                                } else {
-                                    val selected = n == day.day && vy == month.year && vm == month.month
-                                    val isToday = n == today.day && vy == today.year && vm == today.month
-                                    val dotTypes = calendarEventTypesOnDay(monthEvents, PersianDate(vy, vm, n))
-                                    val interaction = remember { MutableInteractionSource() }
-                                    Column(
-                                        Modifier.weight(1f).fillMaxWidth().clickable(
-                                            interactionSource = interaction,
-                                            indication = null,
-                                            enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage
-                                        ) { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(38.dp)
-                                                .shadow(
-                                                    if (selected) 6.dp else if (isToday) 4.dp else 2.dp,
-                                                    CircleShape,
-                                                    ambientColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.30f),
-                                                    spotColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)
-                                                )
-                                                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, CircleShape)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(
-                                                            Color.White.copy(alpha = if (selected) 0.30f else 0.45f),
-                                                            Color.White.copy(alpha = 0.02f),
-                                                            Color.Black.copy(alpha = if (selected) 0.18f else 0.12f)
-                                                        )
-                                                    ),
-                                                    CircleShape
-                                                )
-                                                .border(
-                                                    1.dp,
-                                                    Brush.verticalGradient(
-                                                        listOf(
-                                                            Color.White.copy(alpha = if (selected) 0.55f else 0.65f),
-                                                            Color.White.copy(alpha = 0.04f),
-                                                            Color.Black.copy(alpha = 0.18f)
-                                                        )
-                                                    ),
-                                                    CircleShape
-                                                )
-                                                .then(if (isToday && !selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                                                // The cell stays easy to tap, but its press ripple is centered and clipped to the day circle.
-                                                .clip(CircleShape)
-                                                .indication(interaction, ripple(bounded = false, radius = 19.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                Digits.toPersian(n.toString()),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                                color = when {
-                                                    selected -> MaterialTheme.colorScheme.onPrimary
-                                                    isToday -> MaterialTheme.colorScheme.primary
-                                                    else -> MaterialTheme.colorScheme.onSurface
-                                                }
-                                            )
-                                        }
-                                        Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            dotTypes.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(eventAccent(it))) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    FinancialCalendarGrid(
+                        displayMonth = displayMonth, day = day, today = today, monthEvents = monthEvents,
+                        enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage,
+                        onSelectDay = { day = it }
+                    )
                 }
             }
         }
@@ -311,9 +233,106 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
 }
 
 @Composable
+internal fun FinancialCalendarGrid(
+    displayMonth: PersianDate, day: PersianDate, today: PersianDate,
+    monthEvents: List<CalendarItem>, enabled: Boolean, onSelectDay: (PersianDate) -> Unit
+) {
+    val vy = displayMonth.year
+    val vm = displayMonth.month
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(Modifier.fillMaxWidth()) {
+            listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEachIndexed { column, weekday ->
+                Box(Modifier.weight(1f).testTag("calendar-weekday-$column"), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(38.dp).calendarDaySurface(), contentAlignment = Alignment.Center) {
+                        Text(weekday, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        val offset = financialCalendarStartColumn(displayMonth)
+        val monthLength = displayMonth.monthLength()
+        val cells = ((offset + monthLength + 6) / 7) * 7
+        for (week in 0 until cells / 7) {
+            Row(Modifier.fillMaxWidth()) {
+                for (column in 0..6) {
+                    val n = week * 7 + column - offset + 1
+                    if (n !in 1..monthLength) {
+                        Spacer(Modifier.weight(1f).height(54.dp))
+                    } else {
+                        val selected = n == day.day && vy == day.year && vm == day.month
+                        val isToday = n == today.day && vy == today.year && vm == today.month
+                        val dotTypes = calendarEventTypesOnDay(monthEvents, PersianDate(vy, vm, n))
+                        val interaction = remember { MutableInteractionSource() }
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().testTag("calendar-day-$n").clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                enabled = enabled
+                            ) { onSelectDay(PersianDate(vy, vm, n)) }.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .calendarDaySurface(selected = selected, isToday = isToday)
+                                    // The cell stays easy to tap, but its press ripple is centered and clipped to the day circle.
+                                    .clip(CircleShape)
+                                    .indication(interaction, ripple(bounded = false, radius = 19.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    Digits.toPersian(n.toString()),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        selected -> MaterialTheme.colorScheme.onPrimary
+                                        isToday -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                            Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                dotTypes.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(eventAccent(it))) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Shared raised circular surface for dates, weekday labels and month controls. */
+@Composable
+private fun Modifier.calendarDaySurface(selected: Boolean = false, isToday: Boolean = false): Modifier =
+    this.shadow(
+        if (selected) 6.dp else if (isToday) 4.dp else 2.dp,
+        CircleShape,
+        ambientColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.30f),
+        spotColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)
+    )
+        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, CircleShape)
+        .background(
+            Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = if (selected) 0.30f else 0.45f),
+                Color.White.copy(alpha = 0.02f),
+                Color.Black.copy(alpha = if (selected) 0.18f else 0.12f)
+            )), CircleShape
+        )
+        .border(
+            1.dp, Brush.verticalGradient(listOf(
+                Color.White.copy(alpha = if (selected) 0.55f else 0.65f),
+                Color.White.copy(alpha = 0.04f),
+                Color.Black.copy(alpha = 0.18f)
+            )), CircleShape
+        )
+        .then(if (isToday && !selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+
+@Composable
 private fun CircleMonthButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).shadow(2.dp, CircleShape).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
+        Modifier.size(40.dp).calendarDaySurface().clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
