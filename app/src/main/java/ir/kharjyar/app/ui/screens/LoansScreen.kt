@@ -202,7 +202,7 @@ fun LoansScreen(vm:AppViewModel,initialLoanId:Long?=null,initialInstallmentId:Lo
        ComboBox("تراکنش اصل وام *",principalCandidates.map{it.id},existingPrincipalId,{existingPrincipalId=it},labelOf={id->
         principalCandidates.firstOrNull{it.id==id}?.let{tx->"${accounts.firstOrNull{it.id==tx.accountId}?.title?:"حساب"} • ${PersianDate.formatDateTime(tx.occurredAt)} • ${tx.description.ifBlank{"بدون توضیح"}}${if(tx.deletedAt!=null)" • سطل زباله" else ""}"}?:"انتخاب تراکنش"
        })
-       if(principalCandidates.isEmpty())Text("تراکنش قطعی با مبلغ و جهت این وام پیدا نشد.",style=Material.typography.bodySmall)
+       if(principalCandidates.isEmpty())Text("تراکنش قطعی با مبلغ و جهت این وام پیدا نشد.",style=MaterialTheme.typography.bodySmall)
       }else{
        ComboBox(if(loan.kind==LoanKind.LENT) "حساب پرداخت وام" else "حساب دریافت وام",activeAccounts.map{it.id},principalAccountId,{principalAccountId=it},labelOf={id->activeAccounts.firstOrNull{it.id==id}?.title?:"انتخاب حساب"})
        Text("تاریخ واریز یا پرداخت اصل وام")
