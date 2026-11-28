@@ -130,6 +130,16 @@ interface TemplateDao {
     suspend fun allOnce(): List<SmsTemplateEntity>
 }
 
+/** ردیف تراکنش برای تشخیص پرداخت قبض: توضیح + دسته + متن پیامک منبع. */
+data class BillPaymentRow(
+    val amountRial: Long,
+    val occurredAt: Long,
+    val description: String,
+    val counterparty: String,
+    val categoryName: String?,
+    val smsBody: String?
+)
+
 @Dao
 interface TransactionDao {
     @Insert
@@ -152,6 +162,17 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE deletedAt IS NULL ORDER BY occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
+
+    /** تراکنش‌های قطعیِ برداشت (بدون انتقال داخلی) برای تشخیص پرداخت قبض اشتراک‌ها. */
+    @Query(
+        """SELECT t.amountRial AS amountRial, t.occurredAt AS occurredAt, t.description AS description, t.counterparty AS counterparty, c.name AS categoryName, s.body AS smsBody
+           FROM transactions t
+           LEFT JOIN categories c ON c.id = t.categoryId
+           LEFT JOIN sms_candidates s ON s.id = t.smsId
+           WHERE t.deletedAt IS NULL AND t.status = 1 AND t.direction = 1 AND t.nature != 3 AND t.occurredAt >= :since
+           ORDER BY t.occurredAt DESC LIMIT 300"""
+    )
+    fun observeBillCandidates(since: Long): Flow<List<BillPaymentRow>>
 
     @Query(
         """SELECT * FROM transactions
