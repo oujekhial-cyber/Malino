@@ -144,7 +144,6 @@ import ir.kharjyar.app.ui.screens.GlobalSearchScreen
 import ir.kharjyar.app.ui.screens.SearchNoteScreen
 import ir.kharjyar.app.ui.screens.FinancialCalendarScreen
 import ir.kharjyar.app.ui.screens.BalanceExplanationScreen
-import ir.kharjyar.app.ui.screens.FinancialHealthScreen
 import ir.kharjyar.app.ui.screens.WidgetSettingsScreen
 import ir.kharjyar.app.ui.screens.CivicCenterScreen
 import ir.kharjyar.app.ui.screens.ProfileScreen
@@ -271,7 +270,6 @@ private val drawerEntries = listOf(
     DrawerEntry("home", "خانه", Icons.Filled.Home),
     DrawerEntry("transactions", "تراکنش‌ها", Icons.AutoMirrored.Filled.ReceiptLong),
     DrawerEntry("reports", "گزارش‌ها", Icons.Filled.BarChart),
-    DrawerEntry("financialHealth", "سلامت داده‌ها", Icons.Filled.BarChart),
     DrawerEntry("financialCalendar", "تقویم مالی", Icons.Filled.BarChart),
     DrawerEntry("globalSearch", "جست‌وجوی سراسری", Icons.Filled.Search),
     DrawerEntry("accounts", "مدیریت حساب‌ها", Icons.Filled.AccountBalance),
@@ -551,7 +549,6 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                     )
                 }
                 composable("reports") { ReportsScreen(viewModel) }
-                composable("financialHealth") { FinancialHealthScreen(viewModel, navController) }
                 composable("financialCalendar") { FinancialCalendarScreen(viewModel, navController) }
                 composable("globalSearch") { GlobalSearchScreen(viewModel, navController) }
                 composable("searchNote/{id}") { entry -> SearchNoteScreen(viewModel, navController, entry.arguments?.getString("id")?.toLongOrNull() ?: -1L) }

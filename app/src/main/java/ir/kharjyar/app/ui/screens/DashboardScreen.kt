@@ -333,11 +333,6 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (accounts.any { !it.archived && it.anchorReviewBalanceRial != null }) item {
-                SkinCard(Modifier.fillMaxWidth().clickable { nav.navigate("financialHealth") }) {
-                    Text("مبنای مانده پیامکی نیاز به بررسی دارد • مشاهده", modifier = Modifier.padding(12.dp), color = skin.onBackdrop, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
             if (showBackupReminder) item {
                 SkinCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -10,11 +10,19 @@ import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.report.monthSummary
 import ir.kharjyar.app.data.db.CategoryEntity
 import ir.kharjyar.app.data.db.TransactionEntity
+import ir.kharjyar.app.data.db.TxStatus
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.AmountTextField
 import ir.kharjyar.app.ui.components.ComboBox
 import ir.kharjyar.app.ui.components.SkinCard
 import kotlinx.coroutines.launch
+
+/** جفت‌های تکراریِ محتمل: پیشنهاد برای بررسی، هرگز حذف یا اصلاح خودکار. */
+internal fun potentialDuplicatePairs(transactions: List<TransactionEntity>): List<Pair<TransactionEntity, TransactionEntity>> =
+    transactions.filter { it.deletedAt == null && it.status == TxStatus.CONFIRMED }
+        .groupBy { Triple(it.accountId, it.direction, it.amountRial) }.values.flatMap { group ->
+            group.sortedBy { it.occurredAt }.zipWithNext().filter { (a, b) -> b.occurredAt - a.occurredAt <= 120_000L }
+        }
 
 @Composable
 fun MonthlyInsightsSection(vm: AppViewModel, transactions: List<TransactionEntity>, categories: List<CategoryEntity>) {
