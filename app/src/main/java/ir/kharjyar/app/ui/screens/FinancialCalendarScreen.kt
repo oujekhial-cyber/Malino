@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +48,10 @@ import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.ui.AppViewModel
 import java.time.temporal.ChronoUnit
+import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 // The Jalali conversion supports years through 3177. Each page is one full month.
 internal const val FINANCIAL_CALENDAR_PAGE_COUNT = 3177 * 12
@@ -54,6 +60,23 @@ internal fun financialCalendarMonth(page: Int): PersianDate = PersianDate(page /
 // Saturday is column zero; the grid is explicitly RTL so the first column is on the right.
 internal fun financialCalendarStartColumn(month: PersianDate): Int =
     (month.firstOfMonth().toLocalDate().dayOfWeek.value + 1) % 7
+
+internal fun financialCalendarSelectionForPage(selected: PersianDate?, page: Int): PersianDate? =
+    selected?.takeIf { financialCalendarPage(it.year, it.month) == page }
+
+/** Visit every intermediate month instead of letting the pager pre-jump to a distant page. */
+internal suspend fun animateFinancialCalendarMonths(from: Int, target: Int, animateTo: suspend (Int) -> Unit) {
+    var page = from
+    if (page == target) {
+        animateTo(target) // also settles a partially dragged current page
+        return
+    }
+    val step = if (target > page) 1 else -1
+    while (page != target) {
+        page += step
+        animateTo(page)
+    }
+}
 
 /** Full-width pages track the finger and snap to a single month when released. */
 @Composable
@@ -95,25 +118,44 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     val installments by vm.loanInstallments.collectAsState()
     val reminders by vm.repo.db.reminderDao().observeAll().collectAsState(initial = emptyList())
     val settings by vm.settings.collectAsState()
-    var day by remember { mutableStateOf(PersianDate.today()) }
-    val month = day.firstOfMonth()
-    val pagerState = rememberPagerState(initialPage = financialCalendarPage(day.year, day.month)) { FINANCIAL_CALENDAR_PAGE_COUNT }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
-            val target = financialCalendarMonth(page)
-            if (day.year != target.year || day.month != target.month) {
-                day = PersianDate(target.year, target.month, minOf(day.day, target.monthLength()))
-            }
+    val today by produceState(initialValue = PersianDate.today()) {
+        while (true) {
+            val now = ZonedDateTime.now(PersianDate.TEHRAN)
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(PersianDate.TEHRAN)
+            delay(ChronoUnit.MILLIS.between(now, nextMidnight).coerceAtLeast(1_000L) + 500L)
+            value = PersianDate.today()
         }
     }
-    val today = PersianDate.today()
+    var selectedDay by remember { mutableStateOf<PersianDate?>(null) }
+    val pagerState = rememberPagerState(initialPage = financialCalendarPage(today.year, today.month)) { FINANCIAL_CALENDAR_PAGE_COUNT }
+    val month = financialCalendarMonth(pagerState.settledPage)
+    val day = financialCalendarSelectionForPage(selectedDay, pagerState.settledPage)
+    val scope = rememberCoroutineScope()
+    var monthNavigationJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            selectedDay = financialCalendarSelectionForPage(selectedDay, page)
+        }
+    }
     fun display(amount: Long) = if (settings.amountsVisible) Money.format(amount, settings.moneyUnit) else "••••••"
     val events = buildFinancialCalendarEvents(checks, debts, loans, installments, reminders, ::display)
-    val dayEvents = calendarEventsOnDay(events, day)
+    val dayEvents = day?.let { calendarEventsOnDay(events, it) }.orEmpty()
     fun shiftMonth(delta: Int) {
+        monthNavigationJob?.cancel()
         val target = (pagerState.currentPage + delta).coerceIn(0, FINANCIAL_CALENDAR_PAGE_COUNT - 1)
-        scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(650, easing = FastOutSlowInEasing)) }
+        monthNavigationJob = scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(650, easing = FastOutSlowInEasing)) }
+    }
+    fun returnToToday() {
+        monthNavigationJob?.cancel()
+        val actualToday = PersianDate.today()
+        val target = financialCalendarPage(actualToday.year, actualToday.month)
+        monthNavigationJob = scope.launch {
+            animateFinancialCalendarMonths(pagerState.currentPage, target) { page ->
+                pagerState.animateScrollToPage(page, animationSpec = tween(450, easing = FastOutSlowInEasing))
+            }
+            // A user gesture cancels the animation; selection occurs only after successful arrival.
+            selectedDay = actualToday
+        }
     }
     Column(
         Modifier
@@ -132,6 +174,15 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircleMonthButton(Icons.Filled.ChevronRight, "ماه قبل") { shiftMonth(-1) }
                 CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
+            }
+        }
+        if (month.year != today.year || month.month != today.month) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { returnToToday() }) {
+                    Icon(Icons.Filled.Today, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("امروز")
+                }
             }
         }
         // کشیدن به راست ماه بعد و کشیدن به چپ ماه قبل را همراه انگشت حرکت می‌دهد.
@@ -174,57 +225,61 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                     FinancialCalendarGrid(
                         displayMonth = displayMonth, day = day, today = today, monthEvents = monthEvents,
                         enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage,
-                        onSelectDay = { day = it }
+                        onSelectDay = { selectedDay = it }
                     )
                 }
             }
         }
-        Text(
-            if (day.year == today.year && day.month == today.month && day.day == today.day) "رویدادهای امروز" else "رویدادهای ${day.format()}",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Black
-        )
-        Text("برای یادآورها فقط نوبت بعدی نمایش داده می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (dayEvents.isEmpty()) Text("برای این روز موردی ثبت نشده است.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        dayEvents.forEach { event ->
-            val accent = eventAccent(event.type)
-            val daysLeft = ChronoUnit.DAYS.between(today.toLocalDate(), PersianDate.fromMillis(event.time).toLocalDate()).toInt()
-            val status = event.status
-            val pillText: String
-            val pillColor: Color
-            when {
-                status != null -> { pillText = status; pillColor = Color(0xFF1B8F52) }
-                daysLeft < 0 -> { pillText = "${Digits.toPersian((-daysLeft).toString())} روز گذشته"; pillColor = Color(0xFFD33B45) }
-                daysLeft == 0 -> { pillText = "امروز"; pillColor = Color(0xFF1B8F52) }
-                else -> { pillText = "${Digits.toPersian(daysLeft.toString())} روز مانده"; pillColor = Color(0xFF8254B8) }
-            }
-            Card(
-                Modifier.fillMaxWidth().clickable { nav.navigate(event.route) },
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.padding(start = 14.dp)) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(eventIcon(event.type), null, tint = accent, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                    Column(
-                        Modifier.weight(1f).padding(start = 10.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(event.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(50)).background(pillColor.copy(alpha = 0.08f)).border(1.dp, pillColor.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
-                            ) {
-                                Text(pillText, color = pillColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        if (day == null) {
+            Text("برای مشاهده رویدادها، یک روز را انتخاب کنید.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(
+                if (day.year == today.year && day.month == today.month && day.day == today.day) "رویدادهای امروز" else "رویدادهای ${day.format()}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black
+            )
+            Text("برای یادآورها فقط نوبت بعدی نمایش داده می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (dayEvents.isEmpty()) Text("برای این روز موردی ثبت نشده است.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            dayEvents.forEach { event ->
+                val accent = eventAccent(event.type)
+                val daysLeft = ChronoUnit.DAYS.between(today.toLocalDate(), PersianDate.fromMillis(event.time).toLocalDate()).toInt()
+                val status = event.status
+                val pillText: String
+                val pillColor: Color
+                when {
+                    status != null -> { pillText = status; pillColor = Color(0xFF1B8F52) }
+                    daysLeft < 0 -> { pillText = "${Digits.toPersian((-daysLeft).toString())} روز گذشته"; pillColor = Color(0xFFD33B45) }
+                    daysLeft == 0 -> { pillText = "امروز"; pillColor = Color(0xFF1B8F52) }
+                    else -> { pillText = "${Digits.toPersian(daysLeft.toString())} روز مانده"; pillColor = Color(0xFF8254B8) }
+                }
+                Card(
+                    Modifier.fillMaxWidth().clickable { nav.navigate(event.route) },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.padding(start = 14.dp)) {
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                                Icon(eventIcon(event.type), null, tint = accent, modifier = Modifier.size(22.dp))
                             }
-                            Text(event.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         }
+                        Column(
+                            Modifier.weight(1f).padding(start = 10.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(event.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(50)).background(pillColor.copy(alpha = 0.08f)).border(1.dp, pillColor.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
+                                ) {
+                                    Text(pillText, color = pillColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                                Text(event.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            }
+                        }
+                        Box(Modifier.width(5.dp).fillMaxHeight().background(accent, RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)))
                     }
-                    Box(Modifier.width(5.dp).fillMaxHeight().background(accent, RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)))
                 }
             }
         }
@@ -234,7 +289,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
 
 @Composable
 internal fun FinancialCalendarGrid(
-    displayMonth: PersianDate, day: PersianDate, today: PersianDate,
+    displayMonth: PersianDate, day: PersianDate?, today: PersianDate,
     monthEvents: List<CalendarItem>, enabled: Boolean, onSelectDay: (PersianDate) -> Unit
 ) {
     val vy = displayMonth.year
@@ -259,12 +314,12 @@ internal fun FinancialCalendarGrid(
                     if (n !in 1..monthLength) {
                         Spacer(Modifier.weight(1f).height(54.dp))
                     } else {
-                        val selected = n == day.day && vy == day.year && vm == day.month
+                        val selected = day != null && n == day.day && vy == day.year && vm == day.month
                         val isToday = n == today.day && vy == today.year && vm == today.month
                         val dotTypes = calendarEventTypesOnDay(monthEvents, PersianDate(vy, vm, n))
                         val interaction = remember { MutableInteractionSource() }
                         Column(
-                            Modifier.weight(1f).fillMaxWidth().testTag("calendar-day-$n").clickable(
+                            Modifier.weight(1f).fillMaxWidth().testTag("calendar-day-$n").semantics { this.selected = selected }.clickable(
                                 interactionSource = interaction,
                                 indication = null,
                                 enabled = enabled

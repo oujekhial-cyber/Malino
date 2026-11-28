@@ -4,9 +4,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
@@ -17,6 +23,21 @@ import org.junit.Test
 
 class FinancialCalendarGridTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun dayIsSelectedOnlyAfterUserTap() {
+        val month = PersianDate(1405, 9, 1)
+        compose.setContent {
+            var chosen by remember { mutableStateOf<PersianDate?>(null) }
+            MaterialTheme {
+                Column(Modifier.fillMaxWidth()) {
+                    FinancialCalendarGrid(month, chosen, month, emptyList(), true) { chosen = it }
+                }
+            }
+        }
+        compose.onNodeWithTag("calendar-day-1").assertIsNotSelected()
+        compose.onNodeWithTag("calendar-day-20").assertIsNotSelected().performClick().assertIsSelected()
+        compose.onNodeWithTag("calendar-day-1").assertIsNotSelected()
+    }
 
     @Test fun weekdaysAndDatesShareColumnsAndSelectionWorks() {
         val month = PersianDate(1405, 9, 1)

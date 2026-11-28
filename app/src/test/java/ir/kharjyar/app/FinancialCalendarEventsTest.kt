@@ -47,7 +47,7 @@ class FinancialCalendarEventsTest {
     @Test fun `ui draws a circular press effect and observes live event sources`() {
         val screen = File("src/main/java/ir/kharjyar/app/ui/screens/FinancialCalendarScreen.kt").readText()
         val root = File("src/main/java/ir/kharjyar/app/ui/AppRoot.kt").readText()
-        listOf("vm.checks.collectAsState()", "vm.debts.collectAsState()", "vm.loans.collectAsState()", "vm.loanInstallments.collectAsState()", "reminderDao().observeAll()", "calendarEventsInMonth(events, displayMonth)", "calendarEventsOnDay(events, day)", "calendarEventTypesOnDay(monthEvents", "dayEvents.forEach", "interactionSource = interaction", "indication = null", ".clip(CircleShape)", ".indication(interaction, ripple(bounded = false, radius = 19.dp))").forEach { assertTrue(it, screen.contains(it)) }
+        listOf("vm.checks.collectAsState()", "vm.debts.collectAsState()", "vm.loans.collectAsState()", "vm.loanInstallments.collectAsState()", "reminderDao().observeAll()", "calendarEventsInMonth(events, displayMonth)", "calendarEventsOnDay(events, it)", "calendarEventTypesOnDay(monthEvents", "dayEvents.forEach", "interactionSource = interaction", "indication = null", ".clip(CircleShape)", ".indication(interaction, ripple(bounded = false, radius = 19.dp))").forEach { assertTrue(it, screen.contains(it)) }
         listOf("checks/{checkId}", "debts/{debtId}", "loans/{loanId}/{installmentId}", "reminders/{focusId}").forEach { assertTrue(it, root.contains(it)) }
     }
 }
