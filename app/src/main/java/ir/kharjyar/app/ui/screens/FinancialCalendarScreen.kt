@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -121,7 +122,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             },
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            elevation = CardDefaults.cardElevation(defaultElevation = 7.dp)
         ) {
             AnimatedContent(
                 targetState = monthKey,
@@ -137,7 +138,33 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                 val vm = key % 12 + 1
                 val displayMonth = PersianDate(vy, vm, 1)
                 val monthEvents = events.filter { e -> PersianDate.fromMillis(e.time).let { p -> p.year == vy && p.month == vm } }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.02f),
+                                    Color.Black.copy(alpha = 0.10f)
+                                )
+                            ),
+                            RoundedCornerShape(24.dp)
+                        )
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.40f),
+                                    Color.White.copy(alpha = 0.05f),
+                                    Color.Black.copy(alpha = 0.12f)
+                                )
+                            ),
+                            RoundedCornerShape(24.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(Modifier.fillMaxWidth()) {
                         listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
                             Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -163,11 +190,37 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                                         verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Box(
-                                            Modifier.size(38.dp).then(
-                                                if (selected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
-                                                else if (isToday) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                                else Modifier
-                                            ),
+                                            Modifier
+                                                .size(38.dp)
+                                                .shadow(
+                                                    if (selected) 6.dp else if (isToday) 4.dp else 2.dp,
+                                                    CircleShape,
+                                                    ambientColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.30f),
+                                                    spotColor = if (selected || isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)
+                                                )
+                                                .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, CircleShape)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.White.copy(alpha = if (selected) 0.30f else 0.45f),
+                                                            Color.White.copy(alpha = 0.02f),
+                                                            Color.Black.copy(alpha = if (selected) 0.18f else 0.12f)
+                                                        )
+                                                    ),
+                                                    CircleShape
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.White.copy(alpha = if (selected) 0.55f else 0.65f),
+                                                            Color.White.copy(alpha = 0.04f),
+                                                            Color.Black.copy(alpha = 0.18f)
+                                                        )
+                                                    ),
+                                                    CircleShape
+                                                )
+                                                .then(if (isToday && !selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -248,7 +301,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun CircleMonthButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
+        Modifier.size(40.dp).shadow(2.dp, CircleShape).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
