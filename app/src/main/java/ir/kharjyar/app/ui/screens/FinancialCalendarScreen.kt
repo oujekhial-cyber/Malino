@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -67,8 +69,6 @@ internal fun FinancialMonthPager(state: PagerState, modifier: Modifier = Modifie
     ) { page -> pageContent(page) }
 }
 
-private data class CalendarItem(val time: Long, val title: String, val sub: String, val route: String, val type: String, val status: String? = null)
-
 private fun eventAccent(type: String) = when (type) {
     "check" -> Color(0xFFD33B45)
     "debt" -> Color(0xFF367BD6)
@@ -105,16 +105,8 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     }
     val today = PersianDate.today()
     fun display(amount: Long) = if (settings.amountsVisible) Money.format(amount, settings.moneyUnit) else "••••••"
-    val events = buildList {
-        checks.forEach { add(CalendarItem(it.dueAt, it.counterparty, "چک • ${display(it.amountRial)}", "checks/${it.id}", "check")) }
-        debts.forEach { debt -> debt.dueAt?.let { add(CalendarItem(it, debt.title, "طلب/بدهی • ${display(debt.amountRial)}", "debts/${debt.id}", "debt", if (debt.settled) "تسویه‌شده" else null)) } }
-        installments.filterNot { it.noInstallment }.forEach { installment ->
-            val loan = loans.firstOrNull { it.id == installment.loanId } ?: return@forEach
-            add(CalendarItem(installment.dueAt, "قسط ${loan.title}", "قسط ${Digits.toPersian(installment.number.toString())} • ${display(installment.amountRial)}", "loans/${loan.id}/${installment.id}", "installment", if (installment.paid) "پرداخت‌شده" else null))
-        }
-        reminders.filter { it.enabled }.forEach { add(CalendarItem(it.nextAt, it.title, "یادآور • ${it.category}", "reminders/${it.id}", "reminder")) }
-    }
-    val dayEvents = events.filter { PersianDate.fromMillis(it.time).day == day.day && PersianDate.fromMillis(it.time).let { p -> p.year == month.year && p.month == month.month } }.sortedBy { it.time }
+    val events = buildFinancialCalendarEvents(checks, debts, loans, installments, reminders, ::display)
+    val dayEvents = calendarEventsOnDay(events, day)
     fun shiftMonth(delta: Int) {
         val target = (pagerState.currentPage + delta).coerceIn(0, FINANCIAL_CALENDAR_PAGE_COUNT - 1)
         scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(650, easing = FastOutSlowInEasing)) }
@@ -149,7 +141,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                 val displayMonth = financialCalendarMonth(page)
                 val vy = displayMonth.year
                 val vm = displayMonth.month
-                val monthEvents = events.filter { e -> PersianDate.fromMillis(e.time).let { p -> p.year == vy && p.month == vm } }
+                val monthEvents = calendarEventsInMonth(events, displayMonth)
                 Column(
                     Modifier.fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
@@ -195,9 +187,14 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                                 } else {
                                     val selected = n == day.day && vy == month.year && vm == month.month
                                     val isToday = n == today.day && vy == today.year && vm == today.month
-                                    val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
+                                    val dotTypes = calendarEventTypesOnDay(monthEvents, PersianDate(vy, vm, n))
+                                    val interaction = remember { MutableInteractionSource() }
                                     Column(
-                                        Modifier.weight(1f).fillMaxWidth().clickable(enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage) { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
+                                        Modifier.weight(1f).fillMaxWidth().clickable(
+                                            interactionSource = interaction,
+                                            indication = null,
+                                            enabled = !pagerState.isScrollInProgress && page == pagerState.settledPage
+                                        ) { day = PersianDate(vy, vm, n) }.padding(vertical = 4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
@@ -232,7 +229,10 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                                                     ),
                                                     CircleShape
                                                 )
-                                                .then(if (isToday && !selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                                                .then(if (isToday && !selected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                                                // The cell stays easy to tap, but its press ripple is centered and clipped to the day circle.
+                                                .clip(CircleShape)
+                                                .indication(interaction, ripple(bounded = false, radius = 19.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
