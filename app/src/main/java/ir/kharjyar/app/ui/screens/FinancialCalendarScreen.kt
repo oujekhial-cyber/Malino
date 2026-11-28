@@ -44,6 +44,13 @@ import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.ui.AppViewModel
 import java.time.temporal.ChronoUnit
 
+// Pointer deltas use physical screen coordinates, independent of RTL layout.
+internal fun financialCalendarSwipeDelta(distancePx: Float, thresholdPx: Float): Int = when {
+    distancePx >= thresholdPx -> 1
+    distancePx <= -thresholdPx -> -1
+    else -> 0
+}
+
 private data class CalendarItem(val time: Long, val title: String, val sub: String, val route: String, val type: String, val status: String? = null)
 
 private fun eventAccent(type: String) = when (type) {
@@ -106,17 +113,19 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
                 CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
             }
         }
-        // کشیدن به چپ: ماه بعد؛ کشیدن به راست: ماه قبل؛ تعویض ماه با انیمیشن آهسته و ملایم
+        // کشیدن از چپ به راست: ماه بعد؛ از راست به چپ: ماه قبل.
         Card(
             Modifier.fillMaxWidth().pointerInput(monthKey) {
                 var total = 0f
                 val threshold = 56.dp.toPx()
                 detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
                     onDragEnd = {
-                        if (total <= -threshold) shiftMonth(1)
-                        else if (total >= threshold) shiftMonth(-1)
+                        val delta = financialCalendarSwipeDelta(total, threshold)
+                        if (delta != 0) shiftMonth(delta)
                         total = 0f
                     },
+                    onDragCancel = { total = 0f },
                     onHorizontalDrag = { change, amount -> change.consume(); total += amount }
                 )
             },
