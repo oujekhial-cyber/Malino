@@ -11,12 +11,14 @@ class DashboardAccountSnapGuardTest {
    "val accountSnapStepPx",
    "pageWidth.roundToPx() + 10.dp.roundToPx()",
    "اختلاف نیم/یک پیکسلی در هر صفحه جمع",
-   "snapshotFlow{rowState.isScrollInProgress}",
-   ".distinctUntilChanged().drop(1)",
+   "snapshotFlow { rowState.isScrollInProgress to draggingId }",
+   ".distinctUntilChanged().collect",
+   "snapJob=launch { rowState.animateScrollTo",
+   "if (dragging != null) snapJob?.cancel()",
    "kotlin.math.round(rowState.value/accountSnapStepPx)",
    "coerceIn(0,rowState.maxValue)",
    "rowState.animateScrollTo(nearest,animationSpec=tween(420))",
-   "draggingId==null"
+   "dragging == null"
   ).forEach{assertTrue(it,screen.contains(it))}
  }
 }
