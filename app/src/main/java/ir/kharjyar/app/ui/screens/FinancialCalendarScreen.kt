@@ -1,19 +1,53 @@
 package ir.kharjyar.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import ir.kharjyar.app.core.date.PersianDate
 import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.ui.AppViewModel
+import java.time.temporal.ChronoUnit
 
-private data class CalendarItem(val time: Long, val title: String, val detail: String, val route: String)
+private data class CalendarItem(val time: Long, val title: String, val sub: String, val route: String, val type: String, val status: String? = null)
+
+private fun eventAccent(type: String) = when (type) {
+    "check" -> Color(0xFFD33B45)
+    "debt" -> Color(0xFF367BD6)
+    "installment" -> Color(0xFF8254B8)
+    else -> Color(0xFF1B8F52)
+}
+
+private fun eventIcon(type: String): ImageVector = when (type) {
+    "check" -> Icons.Filled.CreditCard
+    "debt" -> Icons.Filled.AccountBalance
+    "installment" -> Icons.Filled.AccountBalanceWallet
+    else -> Icons.Filled.NotificationsActive
+}
 
 @Composable
 fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
@@ -25,46 +59,155 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     val settings by vm.settings.collectAsState()
     var day by remember { mutableStateOf(PersianDate.today()) }
     val month = day.firstOfMonth()
+    val today = PersianDate.today()
     fun display(amount: Long) = if (settings.amountsVisible) Money.format(amount, settings.moneyUnit) else "••••••"
     val events = buildList {
-        checks.forEach { add(CalendarItem(it.dueAt, "چک • ${it.counterparty}", display(it.amountRial), "checks/${it.id}")) }
-        debts.forEach { debt -> debt.dueAt?.let { add(CalendarItem(it, "طلب/بدهی • ${debt.title}", if (debt.settled) "تسویه‌شده" else display(debt.amountRial), "debts/${debt.id}")) } }
+        checks.forEach { add(CalendarItem(it.dueAt, it.counterparty, "چک • ${display(it.amountRial)}", "checks/${it.id}", "check")) }
+        debts.forEach { debt -> debt.dueAt?.let { add(CalendarItem(it, debt.title, "طلب/بدهی • ${display(debt.amountRial)}", "debts/${debt.id}", "debt", if (debt.settled) "تسویه‌شده" else null)) } }
         installments.filterNot { it.noInstallment }.forEach { installment ->
             val loan = loans.firstOrNull { it.id == installment.loanId } ?: return@forEach
-            add(CalendarItem(installment.dueAt, "قسط ${installment.number} • ${loan.title}", if (installment.paid) "پرداخت‌شده" else display(installment.amountRial), "loans/${loan.id}/${installment.id}"))
+            add(CalendarItem(installment.dueAt, "قسط ${loan.title}", "قسط ${Digits.toPersian(installment.number.toString())} • ${display(installment.amountRial)}", "loans/${loan.id}/${installment.id}", "installment", if (installment.paid) "پرداخت‌شده" else null))
         }
-        reminders.filter { it.enabled }.forEach { add(CalendarItem(it.nextAt, "یادآور • ${it.title}", it.category, "reminders/${it.id}")) }
+        reminders.filter { it.enabled }.forEach { add(CalendarItem(it.nextAt, it.title, "یادآور • ${it.category}", "reminders/${it.id}", "reminder")) }
     }
     val monthEvents = events.filter { PersianDate.fromMillis(it.time).let { p -> p.year == month.year && p.month == month.month } }
     val dayEvents = monthEvents.filter { PersianDate.fromMillis(it.time).day == day.day }.sortedBy { it.time }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("تقویم مالی", style = MaterialTheme.typography.headlineSmall)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = { day = month.plusMonths(-1) }) { Text("ماه قبل") }
-            Text("${month.monthName()} ${Digits.toPersian(month.year.toString())}", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { day = month.plusMonths(1) }) { Text("ماه بعد") }
+    fun shiftMonth(delta: Int) {
+        val target = month.plusMonths(delta)
+        day = PersianDate(target.year, target.month, minOf(day.day, target.monthLength()))
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary.copy(alpha = 0.06f), MaterialTheme.colorScheme.background)))
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // سرتیتر: عنوان در سمت راست، نام ماه وسط، دکمه‌های گرد ناوبری سمت چپ
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("تقویم مالی", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+            Spacer(Modifier.weight(1f))
+            Text("${month.monthName()} ${Digits.toPersian(month.year.toString())}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
+                CircleMonthButton(Icons.Filled.ChevronRight, "ماه قبل") { shiftMonth(-1) }
+            }
         }
-        Row(Modifier.fillMaxWidth()) { listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach { Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium) } }
-        val offset = (month.toLocalDate().dayOfWeek.value + 1) % 7
-        val cells = ((offset + month.monthLength() + 6) / 7) * 7
-        for (week in 0 until cells / 7) {
-            Row(Modifier.fillMaxWidth()) {
-                for (column in 0..6) {
-                    val n = week * 7 + column - offset + 1
-                    if (n !in 1..month.monthLength()) Spacer(Modifier.weight(1f))
-                    else TextButton(onClick = { day = PersianDate(month.year, month.month, n) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
-                        val hasEvent = monthEvents.any { PersianDate.fromMillis(it.time).day == n }
-                        Text((if (n == day.day) "[" else "") + Digits.toPersian(n.toString()) + (if (n == day.day) "]" else "") + if (hasEvent) "•" else "")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    listOf("ش", "ی", "د", "س", "چ", "پ", "ج").forEach {
+                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    }
+                }
+                val offset = (month.toLocalDate().dayOfWeek.value + 1) % 7
+                val cells = ((offset + month.monthLength() + 6) / 7) * 7
+                for (week in 0 until cells / 7) {
+                    Row(Modifier.fillMaxWidth()) {
+                        for (column in 0..6) {
+                            val n = week * 7 + column - offset + 1
+                            if (n !in 1..month.monthLength()) {
+                                if (n > month.monthLength()) Box(Modifier.weight(1f).height(54.dp).padding(4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)))
+                                else Spacer(Modifier.weight(1f).height(54.dp))
+                            } else {
+                                val selected = n == day.day
+                                val isToday = n == today.day && month.month == today.month && month.year == today.year
+                                val dotTypes = monthEvents.filter { PersianDate.fromMillis(it.time).day == n }.map { it.type }.distinct().take(3)
+                                Column(
+                                    Modifier.weight(1f).fillMaxWidth().clickable { day = PersianDate(month.year, month.month, n) }.padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterVertically,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        Modifier.size(38.dp).then(
+                                            if (selected) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
+                                            else if (isToday) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                            else Modifier
+                                        ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            Digits.toPersian(n.toString()),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                            color = when {
+                                                selected -> MaterialTheme.colorScheme.onPrimary
+                                                isToday -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
+                                    Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        dotTypes.forEach { Box(Modifier.size(5.dp).clip(CircleShape).background(eventAccent(it))) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        Text("${day.format()} • ${dayEvents.size} مورد", style = MaterialTheme.typography.titleMedium)
-        Text("برای یادآورها فقط نوبت بعدی نمایش داده می‌شود.", style = MaterialTheme.typography.bodySmall)
-        if (dayEvents.isEmpty()) Text("برای این روز موردی ثبت نشده است.")
-        dayEvents.forEach { event -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-            Text(event.title, style = MaterialTheme.typography.titleSmall); Text(event.detail)
-            TextButton(onClick = { nav.navigate(event.route) }) { Text("مشاهده جزئیات") }
-        } } }
+        Text(
+            if (day.year == today.year && day.month == today.month && day.day == today.day) "رویدادهای امروز" else "رویدادهای ${day.format()}",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Black
+        )
+        Text("برای یادآورها فقط نوبت بعدی نمایش داده می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (dayEvents.isEmpty()) Text("برای این روز موردی ثبت نشده است.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        dayEvents.forEach { event ->
+            val accent = eventAccent(event.type)
+            val daysLeft = ChronoUnit.DAYS.between(today.toLocalDate(), PersianDate.fromMillis(event.time).toLocalDate()).toInt()
+            val status = event.status
+            val pillText: String
+            val pillColor: Color
+            when {
+                status != null -> { pillText = status; pillColor = Color(0xFF1B8F52) }
+                daysLeft < 0 -> { pillText = "${Digits.toPersian((-daysLeft).toString())} روز گذشته"; pillColor = Color(0xFFD33B45) }
+                daysLeft == 0 -> { pillText = "امروز"; pillColor = Color(0xFF1B8F52) }
+                else -> { pillText = "${Digits.toPersian(daysLeft.toString())} روز مانده"; pillColor = Color(0xFF8254B8) }
+            }
+            Card(
+                Modifier.fillMaxWidth().clickable { nav.navigate(event.route) },
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.padding(start = 14.dp)) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                            Icon(eventIcon(event.type), null, tint = accent, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f).padding(start = 10.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(event.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(50)).background(pillColor.copy(alpha = 0.08f)).border(1.dp, pillColor.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
+                            ) {
+                                Text(pillText, color = pillColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                            Text(event.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        }
+                    }
+                    Box(Modifier.width(5.dp).fillMaxHeight().background(accent, RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun CircleMonthButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, description, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
