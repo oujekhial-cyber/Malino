@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
@@ -134,6 +135,9 @@ import ir.kharjyar.app.core.date.PersianDate
 import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.data.db.TxStatus
+import ir.kharjyar.app.data.db.TransactionEntity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.DirectionBadge
 import ir.kharjyar.app.ui.components.EmptyState
@@ -229,13 +233,28 @@ internal fun marketChangeLabel(change:Double?):String?=when{change==null->null;c
  }}
 }
 
+// A non-null wrapper distinguishes the all-accounts card from the default-account scope.
+private data class RecentAccountScope(val accountId: Long?)
+
+internal fun nextDashboardRecentFilter(current: Int, currentAccountId: Long?, pressed: Int, pressedAccountId: Long?): Int =
+    if (currentAccountId == pressedAccountId && current == pressed) 0 else pressed
+
+/** The DAO supplies newest-first, non-deleted rows; scope and direction must be applied before the limit. */
+internal fun dashboardRecentRows(transactions: List<TransactionEntity>, accountId: Long?, filter: Int): List<TransactionEntity> {
+    val accountRecent = if (accountId == null) transactions else transactions.filter { it.accountId == accountId }
+    return when (filter) {
+        1 -> accountRecent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.DEPOSIT }
+        2 -> accountRecent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.WITHDRAW }
+        else -> accountRecent
+    }.take(8)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     val settings by viewModel.settings.collectAsState()
     val summary by viewModel.monthSummary.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
-    val recent by viewModel.scopedRecent.collectAsState()
     val reviewCount by viewModel.reviewCount.collectAsState()
     val allTx by viewModel.allTransactions.collectAsState()
     val bankBalances by viewModel.bankBalances.collectAsState()
@@ -306,6 +325,25 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     // فیلتر فهرست «تراکنش‌های اخیر» با زدن چیپ واریز/برداشت روی کارت‌ها
     // ۰ = همه، ۱ = فقط واریزها، ۲ = فقط برداشت‌ها
     var recentFilter by remember { mutableStateOf(0) }
+    var recentAccountScope by remember { mutableStateOf<RecentAccountScope?>(null) }
+    val recentAccountId = recentAccountScope?.let { it.accountId } ?: if (recentAccountScope == null) defaultAccount?.id else null
+    LaunchedEffect(defaultAccount?.id) { recentAccountScope = null; recentFilter = 0 }
+    LaunchedEffect(accounts, recentAccountScope) {
+        val accountId = recentAccountScope?.accountId
+        if (accountId != null && accounts.none { it.id == accountId && !it.archived }) {
+            recentAccountScope = null
+            recentFilter = 0
+        }
+    }
+    fun toggleRecentFilter(accountId: Long?, filter: Int) {
+        // Read state at click time so rapid repeated taps also toggle correctly.
+        val activeAccountId = if (recentAccountScope == null) defaultAccount?.id else recentAccountScope?.accountId
+        recentFilter = nextDashboardRecentFilter(recentFilter, activeAccountId, filter, accountId)
+        recentAccountScope = RecentAccountScope(accountId)
+    }
+    val shownRecent = remember(allTx, recentAccountId, recentFilter) {
+        dashboardRecentRows(allTx, recentAccountId, recentFilter)
+    }
     var pendingDelete by remember { mutableStateOf<ir.kharjyar.app.data.db.TransactionEntity?>(null) }
 
     /** حذف تراکنش از فهرست «اخیر» با امکان بازگرداندن. */
@@ -462,7 +500,10 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                 modifier = Modifier
                                     .width(pageWidth)
                                     .height(compactAccountCardHeight)
-                                    .clickable { scope.launch { viewModel.settingsRepo.setDefaultAccount(null) } },
+                                    .clickable {
+                                        recentAccountScope = null; recentFilter = 0
+                                        scope.launch { viewModel.settingsRepo.setDefaultAccount(null) }
+                                    },
                                 neon = true
                             ) {
                                 // بدنه کارت اصلی دقیقاً تمام ابعاد همان قاب ۲۳۰dp کارت‌های حساب را
@@ -589,8 +630,8 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     // دقیقاً مانند کارت‌های حساب، دو نوار هم‌اندازه به پایین کارت می‌چسبند.
                                     Spacer(Modifier.weight(1f))
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        CompactAccountFlow("واریز",if(amountVisible)Money.format(total.incomeRial,settings.moneyUnit)else "••••",skin.incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f))
-                                        CompactAccountFlow("برداشت",if(amountVisible)Money.format(total.expenseRial,settings.moneyUnit)else "••••",skin.expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f))
+                                        CompactAccountFlow("واریز",if(amountVisible)Money.format(total.incomeRial,settings.moneyUnit)else "••••",skin.incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f),selected=recentAccountId==null&&recentFilter==1,onClick={toggleRecentFilter(null,1)})
+                                        CompactAccountFlow("برداشت",if(amountVisible)Money.format(total.expenseRial,settings.moneyUnit)else "••••",skin.expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f),selected=recentAccountId==null&&recentFilter==2,onClick={toggleRecentFilter(null,2)})
                                     }
                                 }
                             }
@@ -717,6 +758,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     // انتخاب کارت = تغییر حساب پیش‌فرض داشبورد
                                     // و برداشتن فیلتر واریز/برداشت
                                     recentFilter = 0
+                                    recentAccountScope = null
                                     scope.launch {
                                         viewModel.settingsRepo.setDefaultAccount(
                                             if (defaultAccount?.id == account.id) null else account.id
@@ -748,6 +790,10 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     hasDiscrepancy = hasDiscrepancy,
                                     isCash = isCash,
                                     refreshing = account.id in refreshingBalanceAccounts,
+                                    incomeSelected = recentAccountId == account.id && recentFilter == 1,
+                                    expenseSelected = recentAccountId == account.id && recentFilter == 2,
+                                    onIncome = { toggleRecentFilter(account.id, 1) },
+                                    onExpense = { toggleRecentFilter(account.id, 2) },
                                     onDiscrepancy = { nav.navigate("reviewImport?accountId=${account.id}") },
                                     onRefresh = { requestBalanceRefresh(account) }
                                 )
@@ -836,13 +882,14 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        when (recentFilter) {
+                        (when (recentFilter) {
                             1 -> "واریزهای اخیر"
                             2 -> "برداشت‌های اخیر"
                             else -> "تراکنش‌های اخیر"
-                        },
+                        }) + (recentAccountId?.let { id -> accounts.firstOrNull { it.id == id }?.title?.let { " • $it" } } ?: ""),
                         style = MaterialTheme.typography.titleMedium,
-                        color = skin.onBackdrop
+                        color = skin.onBackdrop,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     // با فیلتر فعال، راه برگشت به همه تراکنش‌ها
                     if (recentFilter != 0) {
@@ -857,11 +904,6 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         )
                     }
                 }
-            }
-            val shownRecent = when (recentFilter) {
-                1 -> recent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.DEPOSIT }
-                2 -> recent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.WITHDRAW }
-                else -> recent
             }
             if (shownRecent.isEmpty()) {
                 item {
@@ -943,7 +985,8 @@ private fun heroChipBg(skin: ir.kharjyar.app.ui.theme.AppSkin): Color =
 private fun AccountBelowCardPanel(
     income:String, expense:String, incomeColor:Color, expenseColor:Color,
     appBalance:String, smsBalance:String?, smsDate:String?, appBalanceKnown:Boolean, discrepancy:String?, hasDiscrepancy:Boolean,
-    isCash:Boolean, refreshing:Boolean, onDiscrepancy:()->Unit, onRefresh:()->Unit
+    isCash:Boolean, refreshing:Boolean, incomeSelected:Boolean, expenseSelected:Boolean,
+    onIncome:()->Unit, onExpense:()->Unit, onDiscrepancy:()->Unit, onRefresh:()->Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(top=7.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
         if (!isCash) {
@@ -979,8 +1022,8 @@ private fun AccountBelowCardPanel(
         }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            CompactAccountFlow("واریز",income,incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f))
-            CompactAccountFlow("برداشت",expense,expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f))
+            CompactAccountFlow("واریز",income,incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f),selected=incomeSelected,onClick=onIncome)
+            CompactAccountFlow("برداشت",expense,expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f),selected=expenseSelected,onClick=onExpense)
         }
     }
 }
@@ -994,8 +1037,12 @@ private fun AccountBalanceTile(label:String,value:String,icon:ImageVector,tint:C
 }
 
 @Composable
-private fun CompactAccountFlow(label:String,value:String,tint:Color,icon:ImageVector,modifier:Modifier=Modifier){
-    Column(modifier.background(Color.Black.copy(alpha=.34f),RoundedCornerShape(12.dp)).border(1.dp,tint.copy(alpha=.30f),RoundedCornerShape(12.dp)).padding(horizontal=9.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+private fun CompactAccountFlow(label:String,value:String,tint:Color,icon:ImageVector,modifier:Modifier=Modifier,selected:Boolean=false,onClick:()->Unit){
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(if(selected)tint.copy(alpha=.30f) else Color.Black.copy(alpha=.34f),shape)
+        .border(if(selected) 2.dp else 1.dp,tint.copy(alpha=if(selected) .95f else .30f),shape)
+        .semantics { this.selected = selected }.clickable(onClick=onClick).padding(horizontal=9.dp,vertical=7.dp),
+        verticalArrangement=Arrangement.spacedBy(3.dp)){
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){Icon(icon,null,tint=tint,modifier=Modifier.size(17.dp));Text(label,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color.White.copy(.86f),maxLines=1)}
         Text(value,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Black,color=Color.White,maxLines=2)
     }
