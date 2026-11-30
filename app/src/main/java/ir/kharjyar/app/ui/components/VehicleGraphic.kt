@@ -104,16 +104,17 @@ fun vehicleManufacturerLogo(title:String,type:String):Int?{
 }
 
 /** نشان سازنده برای مدل‌های شناخته‌شده و گرافیک نوع وسیله برای موارد ناشناخته. */
-@Composable fun VehicleGraphic(title:String,type:String,accent:Color,modifier:Modifier=Modifier,size:Dp=58.dp){
+@Composable fun VehicleGraphic(title:String,type:String,accent:Color,modifier:Modifier=Modifier,size:Dp=58.dp,showBrandLogo:Boolean=true,showTile:Boolean=true){
  val kind=vehicleGraphicKind(title,type)
  val shape=RoundedCornerShape(17.dp)
- Box(
-  modifier.size(size).clip(shape)
+ val tile = if(showTile) Modifier.clip(shape)
    .background(Brush.radialGradient(listOf(accent.copy(.18f),accent.copy(.06f))))
-   .border(1.dp,accent.copy(.30f),shape),
+   .border(1.dp,accent.copy(.30f),shape) else Modifier
+ Box(
+  modifier.size(size).then(tile),
   contentAlignment=Alignment.Center
  ){
-  val manufacturerLogo=vehicleManufacturerLogo(title,type)
+  val manufacturerLogo=if(showBrandLogo)vehicleManufacturerLogo(title,type) else null
   if(manufacturerLogo!=null){
    // Fit و حاشیه امن مانع بیرون‌زدن قاب سفید/شفاف PNGهای ناهم‌اندازه می‌شود.
    Image(painterResource(manufacturerLogo),contentDescription="نشان سازنده ${title.ifBlank{type}}",modifier=Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(11.dp)),contentScale=ContentScale.Fit)
