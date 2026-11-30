@@ -1,6 +1,8 @@
 package ir.kharjyar.app.ui.screens
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +54,8 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // The Jalali conversion supports years through 3177. Each page is one full month.
 internal const val FINANCIAL_CALENDAR_PAGE_COUNT = 3177 * 12
@@ -64,17 +68,30 @@ internal fun financialCalendarStartColumn(month: PersianDate): Int =
 internal fun financialCalendarSelectionForPage(selected: PersianDate?, page: Int): PersianDate? =
     selected?.takeIf { financialCalendarPage(it.year, it.month) == page }
 
-/** Visit every intermediate month instead of letting the pager pre-jump to a distant page. */
-internal suspend fun animateFinancialCalendarMonths(from: Int, target: Int, animateTo: suspend (Int) -> Unit) {
-    var page = from
-    if (page == target) {
-        animateTo(target) // also settles a partially dragged current page
-        return
+/** One continuous scroll visits the intervening pages, without easing to a stop at each month. */
+internal fun financialCalendarTravelDuration(distanceInPages: Float): Int =
+    (abs(distanceInPages) * 350f).roundToInt().coerceIn(350, 15_000)
+
+internal suspend fun animateFinancialCalendarToPage(state: PagerState, target: Int) {
+    require(target in 0 until state.pageCount)
+    state.scroll {
+        val pageStride = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
+        if (pageStride > 0) {
+            val pages = target - state.currentPage - state.currentPageOffsetFraction
+            var lastPosition = 0f
+            animate(
+                initialValue = 0f,
+                targetValue = pages * pageStride,
+                animationSpec = tween(financialCalendarTravelDuration(pages), easing = LinearEasing)
+            ) { position, _ ->
+                scrollBy(position - lastPosition)
+                lastPosition = position
+            }
+        }
     }
-    val step = if (target > page) 1 else -1
-    while (page != target) {
-        page += step
-        animateTo(page)
+    // Correct sub-pixel rounding (and the unlikely case where the pager has no width yet).
+    if (state.currentPage != target || abs(state.currentPageOffsetFraction) > 0.001f) {
+        state.scrollToPage(target)
     }
 }
 
@@ -128,7 +145,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     }
     var selectedDay by remember { mutableStateOf<PersianDate?>(null) }
     val pagerState = rememberPagerState(initialPage = financialCalendarPage(today.year, today.month)) { FINANCIAL_CALENDAR_PAGE_COUNT }
-    val month = financialCalendarMonth(pagerState.settledPage)
+    val month = financialCalendarMonth(pagerState.currentPage)
     val day = financialCalendarSelectionForPage(selectedDay, pagerState.settledPage)
     val scope = rememberCoroutineScope()
     var monthNavigationJob by remember { mutableStateOf<Job?>(null) }
@@ -150,9 +167,7 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
         val actualToday = PersianDate.today()
         val target = financialCalendarPage(actualToday.year, actualToday.month)
         monthNavigationJob = scope.launch {
-            animateFinancialCalendarMonths(pagerState.currentPage, target) { page ->
-                pagerState.animateScrollToPage(page, animationSpec = tween(450, easing = FastOutSlowInEasing))
-            }
+            animateFinancialCalendarToPage(pagerState, target)
             // A user gesture cancels the animation; selection occurs only after successful arrival.
             selectedDay = actualToday
         }
@@ -165,26 +180,13 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // سرتیتر: عنوان در سمت راست، نام ماه وسط، دکمه‌های گرد ناوبری سمت چپ (ماه بعد ‹ ، ماه قبل ›)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("تقویم مالی", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-            Spacer(Modifier.weight(1f))
-            Text("${month.monthName()} ${Digits.toPersian(month.year.toString())}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircleMonthButton(Icons.Filled.ChevronRight, "ماه قبل") { shiftMonth(-1) }
-                CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد") { shiftMonth(1) }
-            }
-        }
-        if (month.year != today.year || month.month != today.month) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { returnToToday() }) {
-                    Icon(Icons.Filled.Today, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("امروز")
-                }
-            }
-        }
+        FinancialCalendarHeader(
+            month = month,
+            showToday = month.year != today.year || month.month != today.month,
+            onPrevious = { shiftMonth(-1) },
+            onNext = { shiftMonth(1) },
+            onToday = { returnToToday() }
+        )
         // کشیدن به راست ماه بعد و کشیدن به چپ ماه قبل را همراه انگشت حرکت می‌دهد.
         Card(
             Modifier.fillMaxWidth(),
@@ -284,6 +286,27 @@ fun FinancialCalendarScreen(vm: AppViewModel, nav: NavHostController) {
             }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** The today control has a reserved slot, so appearing or disappearing never moves the grid. */
+@Composable
+internal fun FinancialCalendarHeader(
+    month: PersianDate, showToday: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().testTag("calendar-header"), verticalAlignment = Alignment.CenterVertically) {
+        Text("تقویم مالی", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (showToday) CircleMonthButton(Icons.Filled.Today, "امروز", onToday)
+        }
+        Text("${month.monthName()} ${Digits.toPersian(month.year.toString())}",
+            modifier = Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold, maxLines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircleMonthButton(Icons.Filled.ChevronRight, "ماه قبل", onPrevious)
+            CircleMonthButton(Icons.Filled.ChevronLeft, "ماه بعد", onNext)
+        }
     }
 }
 

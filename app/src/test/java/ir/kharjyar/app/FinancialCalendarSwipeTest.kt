@@ -26,8 +26,8 @@ class FinancialCalendarSwipeTest {
         assertTrue(screen.contains("LocalLayoutDirection.current == LayoutDirection.Ltr"))
         assertTrue(screen.contains("snapAnimationSpec = tween(650"))
         assertTrue(screen.contains("snapshotFlow { pagerState.settledPage }"))
-        assertTrue(screen.contains("CircleMonthButton(Icons.Filled.ChevronRight, \"ماه قبل\") { shiftMonth(-1) }"))
-        assertTrue(screen.contains("CircleMonthButton(Icons.Filled.ChevronLeft, \"ماه بعد\") { shiftMonth(1) }"))
+        assertTrue(screen.contains("CircleMonthButton(Icons.Filled.ChevronRight, \"ماه قبل\", onPrevious)"))
+        assertTrue(screen.contains("CircleMonthButton(Icons.Filled.ChevronLeft, \"ماه بعد\", onNext)"))
         assertFalse(screen.contains("fadeIn("))
         assertFalse(screen.contains("fadeOut("))
     }

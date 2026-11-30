@@ -1,12 +1,10 @@
 package ir.kharjyar.app
 
 import ir.kharjyar.app.core.date.PersianDate
-import ir.kharjyar.app.ui.screens.animateFinancialCalendarMonths
 import ir.kharjyar.app.ui.screens.financialCalendarPage
 import ir.kharjyar.app.ui.screens.financialCalendarSelectionForPage
+import ir.kharjyar.app.ui.screens.financialCalendarTravelDuration
 import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -22,39 +20,23 @@ class FinancialCalendarSelectionTest {
         assertNull(financialCalendarSelectionForPage(date, financialCalendarPage(1404, 9)))
     }
 
-    @Test fun `today navigation animates each intervening month in both directions`() = runTest {
-        val visited = mutableListOf<Int>()
-        animateFinancialCalendarMonths(10, 6) { visited.add(it) }
-        assertEquals(listOf(9, 8, 7, 6), visited)
-        visited.clear()
-        animateFinancialCalendarMonths(6, 10) { visited.add(it) }
-        assertEquals(listOf(7, 8, 9, 10), visited)
-        visited.clear()
-        animateFinancialCalendarMonths(6, 6) { visited.add(it) }
-        assertEquals(listOf(6), visited)
+    @Test fun `continuous travel duration scales with distance and is bounded`() {
+        assertEquals(350, financialCalendarTravelDuration(0f))
+        assertEquals(350, financialCalendarTravelDuration(-1f))
+        assertEquals(1400, financialCalendarTravelDuration(4f))
+        assertEquals(1400, financialCalendarTravelDuration(-4f))
+        assertEquals(15_000, financialCalendarTravelDuration(1000f))
     }
 
-    @Test fun `interrupted navigation does not visit or select destination`() = runTest {
-        val visited = mutableListOf<Int>()
-        var arrived = false
-        try {
-            animateFinancialCalendarMonths(10, 6) { page ->
-                visited.add(page)
-                if (page == 8) throw CancellationException("interrupted")
-            }
-            arrived = true
-        } catch (_: CancellationException) { }
-        assertEquals(listOf(9, 8), visited)
-        assertFalse(arrived)
-    }
-
-    @Test fun `screen clears selection and selects today only after moving`() {
+    @Test fun `screen reserves today slot and selects today only after moving`() {
         val screen = File("src/main/java/ir/kharjyar/app/ui/screens/FinancialCalendarScreen.kt").readText()
         assertTrue(screen.contains("mutableStateOf<PersianDate?>(null)"))
         assertTrue(screen.contains("selectedDay = financialCalendarSelectionForPage(selectedDay, page)"))
-        assertTrue(screen.contains("if (month.year != today.year || month.month != today.month)"))
-        assertTrue(screen.contains("animateFinancialCalendarMonths(pagerState.currentPage, target)"))
-        assertTrue(screen.indexOf("selectedDay = actualToday") > screen.indexOf("animateFinancialCalendarMonths(pagerState.currentPage, target)"))
+        assertTrue(screen.contains("showToday = month.year != today.year || month.month != today.month"))
+        assertTrue(screen.contains("Box(Modifier.size(40.dp), contentAlignment = Alignment.Center)"))
+        assertTrue(screen.contains("animateFinancialCalendarToPage(pagerState, target)"))
+        assertTrue(screen.indexOf("selectedDay = actualToday") > screen.indexOf("animateFinancialCalendarToPage(pagerState, target)"))
+        assertTrue(screen.contains("easing = LinearEasing"))
         assertTrue(screen.contains("برای مشاهده رویدادها، یک روز را انتخاب کنید"))
     }
 }
