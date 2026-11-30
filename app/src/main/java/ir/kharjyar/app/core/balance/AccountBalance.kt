@@ -24,20 +24,22 @@ enum class BalanceSource {
  * ماندهٔ برآوردی یک حساب.
  * @param rial مقدار برآوردی به ریال (اگر [source] برابر NONE باشد، null).
  * @param asOf زمان مبنای محاسبه (زمان ثبت موجودی اولیه یا زمان پیامک مانده).
- * @param confirmedOnly همیشه true — تراکنش‌های تأییدنشده در محاسبه نمی‌آیند.
+ * @param confirmedOnly آیا مانده فقط از تراکنش‌های قطعی محاسبه شده است.
+ * @param includedPendingCount تعداد پیش‌نویس‌های پیامکی که در مانده برآوردی لحاظ شده‌اند.
  */
 data class EstimatedBalance(
     val rial: Long?,
     val source: BalanceSource,
     val asOf: Long?,
     val pendingCount: Int = 0,
-    val confirmedOnly: Boolean = true
+    val confirmedOnly: Boolean = true,
+    val includedPendingCount: Int = 0
 ) {
     /** برچسب فارسی منبع، برای نمایش شفاف روی کارت داشبورد. */
     fun sourceLabel(): String = when (source) {
-        BalanceSource.INITIAL_PLUS_TX -> "مبنای ثبت‌شده + تراکنش‌های تأییدشده"
+        BalanceSource.INITIAL_PLUS_TX -> if (includedPendingCount > 0) "مبنا + تراکنش‌های قطعی و پیامک‌های در انتظار تکمیل" else "مبنای ثبت‌شده + تراکنش‌های تأییدشده"
         BalanceSource.SMS_BALANCE -> "آخرین مانده پیامک بانک + تراکنش‌های بعد"
-        BalanceSource.TRANSACTIONS_ONLY -> "خالص تراکنش‌های تأییدشده برنامه"
+        BalanceSource.TRANSACTIONS_ONLY -> if (includedPendingCount > 0) "خالص تراکنش‌های قطعی و پیامک‌های در انتظار تکمیل" else "خالص تراکنش‌های تأییدشده برنامه"
         BalanceSource.NONE -> "مبنای محاسبه ثبت نشده"
     }
 }
@@ -48,28 +50,34 @@ object AccountBalance {
     private fun signed(tx: TransactionEntity): Long =
         if (tx.direction == TxDirection.DEPOSIT) tx.amountRial else -tx.amountRial
 
-    /**
-     * مانده برآوردی حساب:
-     * موجودی اولیه + جمع تراکنش‌های تأییدشدهٔ بعد از زمان آن؛
-     * مبنای ثابت مستقل از ماندهٔ پیامکی است تا افزودن، حذف و ویرایش
-     * هر تراکنش قطعی، حتی تراکنش قدیمی، در مانده برنامه منعکس شود.
-     */
+    private fun isBalanceCandidate(tx: TransactionEntity): Boolean =
+        tx.status == TxStatus.CONFIRMED || (tx.status == TxStatus.PENDING && tx.affectsBalanceWhilePending)
+
+    /** Shared by the displayed calculation and its explanation; legacy anchors already contain their draft. */
+    fun includedInEstimate(account: AccountEntity, tx: TransactionEntity): Boolean =
+        tx.accountId == account.id && tx.deletedAt == null && isBalanceCandidate(tx) &&
+            !anchorMatchesPending(account.firstBalanceSmsId, tx) &&
+            (account.programBalanceOffsetRial != null || account.initialBalanceRial == null ||
+                tx.occurredAt >= (account.initialBalanceAt ?: Long.MIN_VALUE))
+
+    /** Confirmed movements and eligible SMS drafts affect the balance exactly once. */
     fun estimate(account: AccountEntity, transactions: List<TransactionEntity>): EstimatedBalance {
         val mine = transactions.filter { it.accountId == account.id && it.deletedAt == null }
-        val confirmed = mine.filter { it.status == TxStatus.CONFIRMED }
-        val pendingCount = mine.count { it.status != TxStatus.CONFIRMED }
+        val included = mine.filter { includedInEstimate(account, it) }
+        val pendingCount = mine.count { it.status == TxStatus.PENDING }
+        val includedPending = included.count { it.status == TxStatus.PENDING }
         val offset = account.programBalanceOffsetRial
         if (offset != null) return EstimatedBalance(
-            offset + confirmed.sumOf { signed(it) }, BalanceSource.INITIAL_PLUS_TX,
-            account.initialBalanceAt, pendingCount
+            offset + included.sumOf { signed(it) }, BalanceSource.INITIAL_PLUS_TX,
+            account.initialBalanceAt, pendingCount, includedPending == 0, includedPending
         )
-        if (account.initialBalanceRial != null) {
-            val from = account.initialBalanceAt ?: Long.MIN_VALUE
-            return EstimatedBalance(account.initialBalanceRial + confirmed.filter { it.occurredAt >= from }.sumOf { signed(it) }, BalanceSource.INITIAL_PLUS_TX, account.initialBalanceAt, pendingCount)
-        }
-        if (confirmed.isNotEmpty()) return EstimatedBalance(
-            confirmed.sumOf { signed(it) }, BalanceSource.TRANSACTIONS_ONLY,
-            confirmed.minOfOrNull { it.occurredAt }, pendingCount
+        if (account.initialBalanceRial != null) return EstimatedBalance(
+            account.initialBalanceRial + included.sumOf { signed(it) }, BalanceSource.INITIAL_PLUS_TX,
+            account.initialBalanceAt, pendingCount, includedPending == 0, includedPending
+        )
+        if (included.isNotEmpty()) return EstimatedBalance(
+            included.sumOf { signed(it) }, BalanceSource.TRANSACTIONS_ONLY,
+            included.minOfOrNull { it.occurredAt }, pendingCount, includedPending == 0, includedPending
         )
         return EstimatedBalance(null, BalanceSource.NONE, null, pendingCount)
     }
@@ -90,14 +98,14 @@ object AccountBalance {
     /** Fix the bank balance at the message time while retaining later confirmed activity. */
     fun offsetAtSms(accountId: Long, balance: Long, at: Long, transactions: List<TransactionEntity>): Long =
         balance - transactions.asSequence().filter {
-            it.accountId == accountId && it.deletedAt == null && it.status == TxStatus.CONFIRMED && it.occurredAt <= at
+            it.accountId == accountId && it.deletedAt == null && isBalanceCandidate(it) && it.occurredAt <= at
         }.sumOf { signed(it) }
 
     /** Freeze the old displayed balance while preserving the effect of every active transaction. */
     fun legacyOffset(account: AccountEntity, transactions: List<TransactionEntity>): Long? {
         val active = transactions.filter { it.accountId == account.id && it.deletedAt == null }
         val oldBalance = legacyEstimate(account, active).rial ?: return null
-        return oldBalance - active.filter { it.status == TxStatus.CONFIRMED }.sumOf { signed(it) }
+        return oldBalance - active.filter { isBalanceCandidate(it) && !anchorMatchesPending(account.firstBalanceSmsId, it) }.sumOf { signed(it) }
     }
 
     /** Previous algorithm, used only for migrating existing accounts and old backups. */

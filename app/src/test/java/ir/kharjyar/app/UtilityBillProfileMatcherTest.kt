@@ -24,7 +24,7 @@ class UtilityBillProfileMatcherTest {
   val db=File("src/main/java/ir/kharjyar/app/data/db/KharjYarDatabase.kt").readText()
   assertTrue(receiver.contains("allUtilityBillsOnce"))
   assertTrue(receiver.contains("utilityBillId = utilityBillId"))
-  assertTrue(db.contains("MIGRATION_16_17")&&db.contains("version = 31"))
+  assertTrue(db.contains("MIGRATION_16_17")&&db.contains("version = 32"))
   assertFalse("قبض بدون شناسه نباید دیگر حذف شود",receiver.contains("utilityBillId == null) return@launch"))
  }
  @Test fun billMessagesWithoutProfileAreStillClassified(){

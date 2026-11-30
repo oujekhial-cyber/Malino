@@ -24,8 +24,7 @@ fun BalanceExplanationScreen(vm: AppViewModel, nav: NavHostController, accountId
     if (account == null) { Text("حساب پیدا نشد", Modifier.padding(16.dp)); return }
     val estimate = AccountBalance.estimate(account, transactions)
     val active = transactions.filter { it.accountId == accountId && it.deletedAt == null }
-    val included = active.filter { it.status == TxStatus.CONFIRMED &&
-        (account.programBalanceOffsetRial != null || account.initialBalanceRial == null || it.occurredAt >= (account.initialBalanceAt ?: Long.MIN_VALUE)) }
+    val included = active.filter { AccountBalance.includedInEstimate(account, it) }
         .sortedWith(compareBy({ it.occurredAt }, { it.id }))
     val base = account.programBalanceOffsetRial ?: account.initialBalanceRial ?: 0L
     fun display(value: Long) = if (settings.amountsVisible) Money.format(value, settings.moneyUnit) else "••••••"
@@ -35,7 +34,8 @@ fun BalanceExplanationScreen(vm: AppViewModel, nav: NavHostController, accountId
             Text("مبنای محاسباتی: ${if (estimate.rial == null) "نامشخص" else display(base)}", style = MaterialTheme.typography.titleMedium)
             Text("این مبنا ممکن است برای حفظ مانده قبلی تعدیل شده باشد و لزوماً همان موجودی اولیه یا آخرین مانده بانک نیست.", style = MaterialTheme.typography.bodySmall)
             Text("مانده برآوردی: ${estimate.rial?.let { display(it) } ?: "نامشخص"}", style = MaterialTheme.typography.titleMedium)
-            Text("${included.size} تراکنش قطعی در محاسبه؛ ${estimate.pendingCount} پیش‌نویس تأییدنشده کنار گذاشته شده است.", style = MaterialTheme.typography.bodySmall)
+            Text("${included.count { it.status == TxStatus.CONFIRMED }} تراکنش قطعی و ${estimate.includedPendingCount} پیامک در انتظار تکمیل در محاسبه است؛ ${estimate.pendingCount - estimate.includedPendingCount} پیش‌نویس دیگر در جمع تراکنش‌ها لحاظ نشده است.", style = MaterialTheme.typography.bodySmall)
+            if (estimate.pendingCount > estimate.includedPendingCount) Text("پیش‌نویس‌های قدیمی، نامشخص یا پیش از تاریخ مبنا ممکن است قبلاً در مبنای مانده لحاظ شده باشند؛ برای جلوگیری از تکرار خودکار اضافه نمی‌شوند.", style = MaterialTheme.typography.bodySmall)
         }
         items(included, key = { it.id }) { tx ->
             Card(Modifier.fillMaxWidth()) {
@@ -43,6 +43,7 @@ fun BalanceExplanationScreen(vm: AppViewModel, nav: NavHostController, accountId
                     Column(Modifier.weight(1f)) {
                         Text(tx.description.ifBlank { if (tx.direction == TxDirection.DEPOSIT) "واریز" else "برداشت" })
                         Text(PersianDate.formatDateTime(tx.occurredAt), style = MaterialTheme.typography.bodySmall)
+                        if (tx.status == TxStatus.PENDING) Text("پیامک در انتظار تکمیل", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text("${if (tx.direction == TxDirection.DEPOSIT) "+" else "−"} ${display(tx.amountRial)}")
                     }
                     TextButton(onClick = { nav.navigate("tx/${tx.id}") }) { Text("جزئیات") }

@@ -13,6 +13,6 @@ class PaidInstallmentEditDeleteGuardTest {
   listOf("ویرایش پرداخت","حذف پرداخت","هشدار اقساط پرداخت‌نشده","این ماه قسط نداشتم","تأیید ماه بدون قسط","!it.paid&&!it.noInstallment","noInstallment=true,noInstallmentReason=reason.trim()").forEach{assertTrue(it,screen.contains(it))}
   assertTrue(service.contains("paid = false, paidAt = null, paidAmountRial = null"))
   assertTrue(entity.contains("val noInstallment:Boolean=false")&&entity.contains("val noInstallmentReason:String=\"\""))
-  listOf("version = 31","MIGRATION_20_21","ADD COLUMN noInstallment","ADD COLUMN noInstallmentReason").forEach{assertTrue(it,db.contains(it))}
+  listOf("version = 32","MIGRATION_20_21","ADD COLUMN noInstallment","ADD COLUMN noInstallmentReason").forEach{assertTrue(it,db.contains(it))}
  }
 }

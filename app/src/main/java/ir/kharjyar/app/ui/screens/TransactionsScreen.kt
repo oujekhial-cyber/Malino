@@ -1,6 +1,5 @@
 package ir.kharjyar.app.ui.screens
 
-import androidx.room.withTransaction
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -176,7 +175,7 @@ fun TransactionsScreen(
     fun deleteWithUndo(items: List<TransactionEntity>) {
         if (items.isEmpty()) return
         scope.launch {
-            viewModel.repo.txDao.deleteAll(items.map { it.id })
+            viewModel.repo.trashTransactions(items.map { it.id })
             val label = if (items.size == 1) "تراکنش به سطل زباله منتقل شد"
             else "${Digits.toPersian(items.size.toString())} تراکنش به سطل زباله منتقل شد"
             val result = snackbar.showSnackbar(
@@ -185,12 +184,7 @@ fun TransactionsScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                viewModel.repo.db.withTransaction {
-                    items.forEach { item ->
-                        if (viewModel.repo.db.loanDao().unpaidInstallmentLinks(item.id) == 0)
-                            viewModel.repo.txDao.restoreFromTrash(item.id)
-                    }
-                }
+                viewModel.repo.restoreTransactions(items.map { it.id })
             }
         }
     }

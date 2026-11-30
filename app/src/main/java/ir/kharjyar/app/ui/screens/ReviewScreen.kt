@@ -52,18 +52,14 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
     fun dismissWithUndo(sms: SmsCandidateEntity) {
         scope.launch {
             val previousStatus = sms.status
-            viewModel.repo.smsDao.update(
-                sms.copy(status = SmsStatus.DISMISSED, updatedAt = System.currentTimeMillis())
-            )
+            val draftId = viewModel.repo.dismissSms(sms.id)
             val res = snackbar.showSnackbar(
                 message = "از این پیامک صرف‌نظر شد",
                 actionLabel = "بازگرداندن",
                 duration = SnackbarDuration.Short
             )
             if (res == SnackbarResult.ActionPerformed) {
-                viewModel.repo.smsDao.update(
-                    sms.copy(status = previousStatus, updatedAt = System.currentTimeMillis())
-                )
+                viewModel.repo.undoDismissSms(sms.id, previousStatus, draftId)
             }
         }
     }
@@ -79,7 +75,7 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
     ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Text(
-            "هیچ موردی بدون تأیید شما ثبت قطعی نمی‌شود.",
+            "پیامک‌های شناسایی‌شده می‌توانند در مانده برآوردی لحاظ شوند؛ ثبت قطعی و تکمیل جزئیات با تأیید شماست.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 12.dp)

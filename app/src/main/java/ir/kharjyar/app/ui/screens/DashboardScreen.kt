@@ -349,13 +349,13 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     /** حذف تراکنش از فهرست «اخیر» با امکان بازگرداندن. */
     fun deleteWithUndo(items: List<ir.kharjyar.app.data.db.TransactionEntity>) {
         scope.launch {
-            viewModel.repo.txDao.deleteAll(items.map { it.id })
+            viewModel.repo.trashTransactions(items.map { it.id })
             val res = snackbar.showSnackbar(
                 message = "تراکنش به سطل زباله منتقل شد",
                 actionLabel = "بازگرداندن",
                 duration = SnackbarDuration.Short
             )
-            if (res == SnackbarResult.ActionPerformed) viewModel.repo.txDao.restore(items)
+            if (res == SnackbarResult.ActionPerformed) viewModel.repo.restoreTransactions(items.map { it.id })
         }
     }
 
@@ -675,7 +675,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     est.rial != null -> Money.format(est.rial, settings.moneyUnit)
                                     else -> "—"
                                 },
-                                balanceHint = if (isCash) "وجه نقد موجود" else "مانده برآوردی",
+                                balanceHint = if (est.includedPendingCount > 0) "مانده برآوردی • در انتظار تکمیل" else if (isCash) "وجه نقد موجود" else "مانده برآوردی",
                                 selected = defaultAccount?.id == account.id,
                                 cardNumber = account.cardNumber,
                                 accountNumber = account.accountNumber,

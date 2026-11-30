@@ -59,7 +59,12 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         }
         if (account.firstBalanceSmsId == 0L) {
             val offset = ir.kharjyar.app.core.balance.AccountBalance.offsetAtSms(accountId, balance, at, txDao.allOnce())
-            accountDao.update(account.copy(programBalanceOffsetRial = offset, firstBalanceSmsId = pendingTxId?.let { ir.kharjyar.app.core.balance.AccountBalance.pendingTransactionAnchor(it) } ?: pendingSmsId ?: -1L,
+            val anchorDraft = pendingTxId?.let { txDao.byId(it) } ?: pendingSmsId?.let { txDao.bySmsId(it) }
+            // Old drafts did not affect the balance and still need the legacy release on confirmation.
+            // New SMS drafts are already subtracted by offsetAtSms and must not be released twice.
+            val marker = if (anchorDraft != null && anchorDraft.status == TxStatus.PENDING && !anchorDraft.affectsBalanceWhilePending)
+                ir.kharjyar.app.core.balance.AccountBalance.pendingTransactionAnchor(anchorDraft.id) else -1L
+            accountDao.update(account.copy(programBalanceOffsetRial = offset, firstBalanceSmsId = marker,
                 anchorReviewBalanceRial = balance, anchorReviewAt = at))
         }
     }
@@ -168,7 +173,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
             .filter { it.sender == sender && it.status != SmsStatus.DONE }
             .forEach {
                 spamSmsDao.insert(ir.kharjyar.app.data.db.SpamSmsEntity(sender=it.sender,body=it.body,receivedAt=it.receivedAt,reason="علامت‌گذاری دستی کاربر",fingerprint=it.fingerprint))
-                smsDao.update(it.copy(status = SmsStatus.DISMISSED, updatedAt = now()))
+                dismissSms(it.id)
             }
     }
 
@@ -180,6 +185,18 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         val row=spamSmsDao.byId(id)?:return null
         blockedSenderDao.unblock(row.sender)
         val existing=smsDao.byFingerprint(row.fingerprint)
+        if (existing != null) {
+            val tx = txDao.bySmsIdIncludingTrash(existing.id)
+            if (tx != null) {
+                db.withTransaction {
+                    if (tx.deletedAt != null) restoreTransactions(listOf(tx.id))
+                    val active = txDao.byId(tx.id)
+                    if (active != null) smsDao.update(existing.copy(status=if(active.status==TxStatus.PENDING) SmsStatus.DRAFT_READY else SmsStatus.DONE,updatedAt=now()))
+                }
+                spamSmsDao.delete(id)
+                return if (tx.status == TxStatus.PENDING && txDao.byId(tx.id) != null) ProcessOutcome.DraftReady(existing.id, tx.id) else ProcessOutcome.AlreadyProcessed
+            }
+        }
         val smsId=if(existing!=null){smsDao.update(existing.copy(status=SmsStatus.RAW,updatedAt=now()));existing.id}else smsDao.insertIgnore(SmsCandidateEntity(sender=row.sender,body=row.body,receivedAt=row.receivedAt,fingerprint=row.fingerprint,status=SmsStatus.RAW,updatedAt=now()))
         spamSmsDao.delete(id)
         return if(smsId>0)processSms(smsId) else null
@@ -202,7 +219,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
      */
     suspend fun processSms(smsId: Long): ProcessOutcome {
         val sms = smsDao.byId(smsId) ?: return ProcessOutcome.NotFound
-        if (sms.status == SmsStatus.DONE || sms.status == SmsStatus.DISMISSED) return ProcessOutcome.AlreadyProcessed
+        if (sms.status == SmsStatus.DONE || sms.status == SmsStatus.DISMISSED || sms.status == SmsStatus.DRAFT_READY) return ProcessOutcome.AlreadyProcessed
         txDao.bySmsId(smsId)?.let { return ProcessOutcome.AlreadyProcessed }
 
         // ۱) تشخیص حساب
@@ -256,16 +273,31 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
             }
         }
 
-        // پس از تطبیق امن، فرستنده برای پیامک‌های بعدی همین حساب یاد گرفته می‌شود.
+        // Conflicting account evidence must be reviewed, not applied to a guessed account
+        // or learned as a sender mapping that could misroute future messages.
+        val balanceMatchSafe = interestMatch is AccountMatch.Single ||
+            (numberMatch !is AccountMatch.Ambiguous && !(numberMatch is AccountMatch.Single && senderMatch is AccountMatch.Single && numberMatch.accountId != senderMatch.accountId))
+        if (!balanceMatchSafe) {
+            val candidates = buildList {
+                when (numberMatch) {
+                    is AccountMatch.Single -> add(numberMatch.accountId)
+                    is AccountMatch.Ambiguous -> addAll(numberMatch.accountIds)
+                    else -> Unit
+                }
+                if (senderMatch is AccountMatch.Single) add(senderMatch.accountId)
+            }.distinct()
+            smsDao.update(sms.copy(status = SmsStatus.NEEDS_ACCOUNT, updatedAt = now()))
+            return ProcessOutcome.AmbiguousAccount(smsId, candidates)
+        }
         if (mappings.none { it.accountId == accountId && AccountMatcher.normalizeSender(it.sender) == AccountMatcher.normalizeSender(sms.sender) }) {
             val hint = Extractor.autoExtract(sms.body).accountIdHint?.let { AccountMatcher.shortIdentifier(it) }.orEmpty()
             accountDao.insertSender(ir.kharjyar.app.data.db.AccountSenderEntity(accountId = accountId, sender = sms.sender, identifierHint = hint))
         }
-        return processWithAccount(sms, accountId)
+        return processWithAccount(sms, accountId, balanceMatchSafe)
     }
 
-    /** پردازش پیامک وقتی حساب معلوم است (پس از معرفی حساب هم صدا زده می‌شود). */
-    suspend fun processWithAccount(sms: SmsCandidateEntity, accountId: Long): ProcessOutcome {
+    /** Explicit account selection/training is trusted; automatic matching can withhold balance effects. */
+    suspend fun processWithAccount(sms: SmsCandidateEntity, accountId: Long, balanceMatchSafe: Boolean = true): ProcessOutcome {
         // ۲) اعمال قالب‌های آموزش‌دیده: اول قالب‌های همین فرستنده، و اگر نتیجه
         // نداد، همه قالب‌های آموزش‌دیده. بانک‌ها گاهی از چند سرشماره پیامک
         // می‌فرستند و قالبِ یاد گرفته‌شده نباید فقط به یک سرشماره گره بخورد.
@@ -316,17 +348,20 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         val suggestedCategory = if(interestDeposit) categoryDao.allOnce().firstOrNull{it.name=="سود و سرمایه‌گذاری"}?.id
             ?: suggestCategory(sms.body, chosen.counterparty ?: "") else suggestCategory(sms.body, chosen.counterparty ?: "")
         val occurredAt = chosen.occurredAtMillis ?: sms.receivedAt
-        txDao.findDuplicate(accountId,chosen.amountRial,direction,occurredAt)?.let { duplicate ->
-            chosen.balanceRial?.let { balance -> db.withTransaction { recordBalanceSms(accountId, balance, occurredAt, sms.receivedAt, null,
-                pendingTxId = duplicate.id.takeIf { duplicate.status == TxStatus.PENDING }) } }
-            smsDao.update(sms.copy(status=SmsStatus.DONE,matchedAccountId=accountId,extractionJson=chosen.toJson(),updatedAt=now()))
-            val reason=duplicate.description.ifBlank{duplicate.categoryId?.let{categoryDao.byId(it)?.name}.orEmpty()}
-            return ProcessOutcome.DuplicateFound(sms.id,duplicate.id,reason)
-        }
-
-        val txId = db.withTransaction {
-            val existing = txDao.bySmsId(sms.id)
-            if (existing != null) return@withTransaction existing.id
+        return db.withTransaction {
+            // The duplicate lookup and insert must be serialized, including concurrent SMS workers.
+            val fresh = smsDao.byId(sms.id) ?: return@withTransaction ProcessOutcome.NotFound
+            if (fresh.status == SmsStatus.DONE || fresh.status == SmsStatus.DISMISSED || fresh.status == SmsStatus.DRAFT_READY || txDao.bySmsId(sms.id) != null)
+                return@withTransaction ProcessOutcome.AlreadyProcessed
+            if (accountDao.byId(accountId)?.archived != false) return@withTransaction ProcessOutcome.NeedsAccount(sms.id)
+            val duplicate = if (balanceMatchSafe) txDao.findDuplicate(accountId,chosen.amountRial,direction,occurredAt,ref=chosen.refNumber.orEmpty(),balance=chosen.balanceRial) else null
+            if (duplicate != null) {
+                if (balanceMatchSafe) chosen.balanceRial?.let { balance -> recordBalanceSms(accountId, balance, occurredAt, sms.receivedAt, null,
+                    pendingTxId = duplicate.id.takeIf { duplicate.status == TxStatus.PENDING }) }
+                smsDao.update(sms.copy(status=SmsStatus.DONE,matchedAccountId=accountId,extractionJson=chosen.toJson(),updatedAt=now()))
+                val reason=duplicate.description.ifBlank{duplicate.categoryId?.let{categoryDao.byId(it)?.name}.orEmpty()}
+                return@withTransaction ProcessOutcome.DuplicateFound(sms.id,duplicate.id,reason)
+            }
             val id = txDao.insert(
                 TransactionEntity(
                     accountId = accountId,
@@ -343,10 +378,11 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     status = TxStatus.PENDING,
                     balanceAfterRial = chosen.balanceRial,
                     counterparty = chosen.counterparty ?: "",
-                    refNumber = chosen.refNumber ?: ""
+                    refNumber = chosen.refNumber ?: "",
+                    affectsBalanceWhilePending = balanceMatchSafe
                 )
             )
-            chosen.balanceRial?.let { balance -> recordBalanceSms(accountId, balance, occurredAt, sms.receivedAt, sms.id) }
+            if (balanceMatchSafe) chosen.balanceRial?.let { balance -> recordBalanceSms(accountId, balance, occurredAt, sms.receivedAt, sms.id) }
             smsDao.update(
                 sms.copy(
                     status = SmsStatus.DRAFT_READY,
@@ -356,9 +392,8 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     updatedAt = now()
                 )
             )
-            id
+            ProcessOutcome.DraftReady(sms.id, id)
         }
-        return ProcessOutcome.DraftReady(sms.id, txId)
     }
 
     /** تلاش دوباره برای پیامک‌های بی‌حساب پس از اضافه‌شدن نگاشت‌ها یا پشتیبانی بانک جدید. */
@@ -399,6 +434,78 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         return CategorySuggester.suggest(text, counterparty, rules)
     }
 
+    /** Explicit opt-in for old or uncertain SMS drafts; normalize an old first-balance anchor. */
+    suspend fun includeSmsDraftInBalance(txId: Long): Boolean = db.withTransaction {
+        val tx = txDao.byId(txId) ?: return@withTransaction false
+        val account = accountDao.byId(tx.accountId) ?: return@withTransaction false
+        if (tx.status != TxStatus.PENDING || tx.source != TxSource.SMS) return@withTransaction false
+        if (account.programBalanceOffsetRial == null && account.initialBalanceRial != null && tx.occurredAt < (account.initialBalanceAt ?: Long.MIN_VALUE)) return@withTransaction false
+        if (!tx.affectsBalanceWhilePending) {
+            releasePendingBalanceAnchor(tx)
+            txDao.update(tx.copy(affectsBalanceWhilePending = true))
+        }
+        true
+    }
+
+    /** Dismissing an SMS draft also removes its provisional balance effect. */
+    suspend fun dismissSms(smsId: Long): Long? = db.withTransaction {
+        val sms = smsDao.byId(smsId) ?: return@withTransaction null
+        val tx = txDao.bySmsId(smsId)?.takeIf { it.status == TxStatus.PENDING }
+        if (tx != null) trashTransactions(listOf(tx.id))
+        smsDao.update(sms.copy(status = SmsStatus.DISMISSED, updatedAt = now()))
+        tx?.id
+    }
+
+    suspend fun undoDismissSms(smsId: Long, previousStatus: Int, draftId: Long?): Boolean = db.withTransaction {
+        val sms = smsDao.byId(smsId) ?: return@withTransaction false
+        if (sms.status != SmsStatus.DISMISSED) return@withTransaction false
+        if (draftId != null) {
+            val tx = txDao.byIdIncludingTrash(draftId) ?: return@withTransaction false
+            if (tx.status != TxStatus.PENDING || tx.smsId != smsId || tx.deletedAt == null) return@withTransaction false
+            if (restoreTransactions(listOf(draftId)) != 1) return@withTransaction false
+        }
+        smsDao.update(sms.copy(status = previousStatus, updatedAt = now()))
+        true
+    }
+
+    /** Soft-delete atomically, including legacy drafts embedded in the old first-SMS balance. */
+    suspend fun trashTransactions(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        db.withTransaction {
+            ids.distinct().forEach { id ->
+                val tx = txDao.byId(id) ?: return@forEach
+                val account = accountDao.byId(tx.accountId)
+                if (account != null && ir.kharjyar.app.core.balance.AccountBalance.anchorMatchesPending(account.firstBalanceSmsId, tx)) {
+                    releasePendingBalanceAnchor(tx)
+                    // The old basis contained this draft; after normalization it can be restored normally.
+                    txDao.update(tx.copy(affectsBalanceWhilePending = true))
+                }
+                if (tx.status == TxStatus.PENDING) tx.smsId?.let { smsId ->
+                    smsDao.byId(smsId)?.takeIf { it.status == SmsStatus.DRAFT_READY }?.let {
+                        smsDao.update(it.copy(status = SmsStatus.DISMISSED, updatedAt = now()))
+                    }
+                }
+            }
+            txDao.deleteAll(ids)
+        }
+    }
+
+    /** Undo/restore by ID, not by replacing a potentially stale snapshot. */
+    suspend fun restoreTransactions(ids: List<Long>): Int = db.withTransaction {
+        val rows = ids.distinct().mapNotNull { txDao.byIdIncludingTrash(it) }.filter { it.deletedAt != null }
+        // A transfer pair must not be restored halfway if either row belongs to an unpaid loan.
+        if (rows.any { db.loanDao().unpaidInstallmentLinks(it.id) > 0 }) return@withTransaction 0
+        rows.forEach { tx ->
+            txDao.restoreFromTrash(tx.id)
+            if (tx.status == TxStatus.PENDING) tx.smsId?.let { smsId ->
+                smsDao.byId(smsId)?.takeIf { it.status == SmsStatus.DISMISSED }?.let {
+                    smsDao.update(it.copy(status = SmsStatus.DRAFT_READY, updatedAt = now()))
+                }
+            }
+        }
+        rows.size
+    }
+
     /**
      * اعلان ممکن است بعد از ثبت دستی همان تراکنش هنوز در نوار اعلان مانده باشد.
      * پیش‌نویس پیامکی تکراری را اتمیک حذف و شناسه تراکنش ثبت‌شده را برمی‌گرداند.
@@ -409,7 +516,8 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
             val pending=txDao.byId(txId)?:return@withTransaction
             if(pending.status!=TxStatus.PENDING)return@withTransaction
             val duplicate=txDao.findConfirmedDuplicateExcluding(
-                pending.id,pending.accountId,pending.amountRial,pending.direction,pending.occurredAt
+                pending.id,pending.accountId,pending.amountRial,pending.direction,pending.occurredAt,
+                ref=pending.refNumber,balance=pending.balanceAfterRial
             )?:return@withTransaction
             releasePendingBalanceAnchor(pending)
             pending.smsId?.let { sid ->

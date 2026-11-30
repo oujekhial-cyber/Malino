@@ -458,7 +458,7 @@ fun AccountEditScreen(
                                 firstBalanceSmsId = if (balanceRial != existing!!.initialBalanceRial && existing!!.firstBalanceSmsId != 0L && existing!!.firstBalanceSmsId != -1L) -1 else existing!!.firstBalanceSmsId,
                                 programBalanceOffsetRial = if (balanceRial == existing!!.initialBalanceRial) existing!!.programBalanceOffsetRial else balanceRial?.let { initial ->
                                     val cutoff = existing!!.initialBalanceAt ?: now
-                                    val earlier = viewModel.repo.txDao.allOnce().filter { it.accountId == id && it.status == ir.kharjyar.app.data.db.TxStatus.CONFIRMED && it.occurredAt < cutoff }
+                                    val earlier = viewModel.repo.txDao.allOnce().filter { it.accountId == id && (it.status == ir.kharjyar.app.data.db.TxStatus.CONFIRMED || (it.status == ir.kharjyar.app.data.db.TxStatus.PENDING && it.affectsBalanceWhilePending)) && !ir.kharjyar.app.core.balance.AccountBalance.anchorMatchesPending(existing!!.firstBalanceSmsId, it) && it.occurredAt < cutoff }
                                     initial - earlier.sumOf { if (it.direction == ir.kharjyar.app.data.db.TxDirection.DEPOSIT) it.amountRial else -it.amountRial }
                                 },
                                 archived = archived

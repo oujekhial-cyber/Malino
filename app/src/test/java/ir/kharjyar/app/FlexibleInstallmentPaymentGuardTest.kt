@@ -13,6 +13,6 @@ class FlexibleInstallmentPaymentGuardTest {
   listOf("مبلغ اصلی پرداخت‌شده","جریمه دیرکرد (اختیاری)","توضیحات پرداخت (اختیاری)","LoanPaymentService(vm.repo.db).save").forEach{assertTrue(it,screen.contains(it))}
   listOf("paidAmountRial = payment.amountRial","penaltyRial = payment.penaltyRial","paymentNote = payment.note.trim()","residual > 0","LoanInstallmentEntity(loanId = loan.id, number = number").forEach{assertTrue(it,service.contains(it))}
   listOf("val paidAmountRial:Long?=null","val penaltyRial:Long=0","val paymentNote:String=\"\"").forEach{assertTrue(it,entity.contains(it))}
-  listOf("version = 31","MIGRATION_19_20","ADD COLUMN paidAmountRial","ADD COLUMN penaltyRial","ADD COLUMN paymentNote").forEach{assertTrue(it,db.contains(it))}
+  listOf("version = 32","MIGRATION_19_20","ADD COLUMN paidAmountRial","ADD COLUMN penaltyRial","ADD COLUMN paymentNote").forEach{assertTrue(it,db.contains(it))}
  }
 }

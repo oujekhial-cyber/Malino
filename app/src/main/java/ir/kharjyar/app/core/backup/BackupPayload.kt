@@ -123,11 +123,12 @@ data class BTransaction(
     val categoryId: Long?, val description: String, val occurredAt: Long, val recordedAt: Long,
     val timeIsApproximate: Boolean, val source: Int, val smsId: Long?, val status: Int,
     val transferGroupId: Long?, val balanceAfterRial: Long?, val counterparty: String,
-    val refNumber: String, val userEdited: Boolean, val deletedAt: Long? = null
+    val refNumber: String, val userEdited: Boolean, val deletedAt: Long? = null,
+    val affectsBalanceWhilePending: Boolean = false
 ) {
-    fun toEntity() = TransactionEntity(id, accountId, amountRial, direction, nature, categoryId, description, occurredAt, recordedAt, timeIsApproximate, source, smsId, status, transferGroupId, balanceAfterRial, counterparty, refNumber, userEdited, deletedAt)
+    fun toEntity() = TransactionEntity(id, accountId, amountRial, direction, nature, categoryId, description, occurredAt, recordedAt, timeIsApproximate, source, smsId, status, transferGroupId, balanceAfterRial, counterparty, refNumber, userEdited, deletedAt, affectsBalanceWhilePending)
     companion object {
-        fun of(e: TransactionEntity) = BTransaction(e.id, e.accountId, e.amountRial, e.direction, e.nature, e.categoryId, e.description, e.occurredAt, e.recordedAt, e.timeIsApproximate, e.source, e.smsId, e.status, e.transferGroupId, e.balanceAfterRial, e.counterparty, e.refNumber, e.userEdited, e.deletedAt)
+        fun of(e: TransactionEntity) = BTransaction(e.id, e.accountId, e.amountRial, e.direction, e.nature, e.categoryId, e.description, e.occurredAt, e.recordedAt, e.timeIsApproximate, e.source, e.smsId, e.status, e.transferGroupId, e.balanceAfterRial, e.counterparty, e.refNumber, e.userEdited, e.deletedAt, e.affectsBalanceWhilePending)
     }
 }
 

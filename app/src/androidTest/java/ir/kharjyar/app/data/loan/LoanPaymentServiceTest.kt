@@ -21,8 +21,8 @@ class LoanPaymentServiceTest {
     @Before fun setup() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), KharjYarDatabase::class.java).build()
         service = LoanPaymentService(db)
-        accountId = db.accountDao().insert(AccountEntity(title = "A", bankName = "A", initialBalanceRial = 1000))
-        secondId = db.accountDao().insert(AccountEntity(title = "B", bankName = "B", initialBalanceRial = 1000))
+        accountId = db.accountDao().insert(AccountEntity(title = "A", bankName = "A", initialBalanceRial = 1000, createdAt = 0))
+        secondId = db.accountDao().insert(AccountEntity(title = "B", bankName = "B", initialBalanceRial = 1000, createdAt = 0))
     }
     @After fun close() { db.close() }
 
