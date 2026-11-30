@@ -5,7 +5,7 @@ import org.junit.Test
 class ExpressiveDetailPagesGuardTest {
  @Test fun `vehicle detail uses expressive hierarchy instead of plain gray cards`() {
   val source=File("src/main/java/ir/kharjyar/app/ui/screens/VehiclesScreen.kt").readText()
-  listOf("VehicleInfoPill","DetailSectionHeader","EmptyDetailCard","Brush.linearGradient","RoundedCornerShape(24.dp)","پرونده وسیله نقلیه").forEach{assertTrue(it,source.contains(it))}
+  listOf("VehicleInfoPill","VehicleDetailTab","EmptyDetailCard","Brush.verticalGradient","RoundedCornerShape(24.dp)","VehicleDetailHero").forEach{assertTrue(it,source.contains(it))}
  }
  @Test fun `loan details use elevated gradient and accented history cards`() {
   val source=File("src/main/java/ir/kharjyar/app/ui/screens/LoansScreen.kt").readText()
