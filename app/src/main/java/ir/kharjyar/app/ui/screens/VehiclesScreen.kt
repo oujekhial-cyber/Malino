@@ -280,7 +280,7 @@ private fun VehicleSectionHero(title: String, subtitle: String, icon: ImageVecto
 
 @Composable
 private fun VehicleDetailHero(vehicle: VehicleEntity, accent: Color, onBack: () -> Unit) {
-    val hero = when (vehicleHeroModel(vehicle.title, vehicle.vehicleType)) {
+    val hero = when (vehicleHeroForDisplay(vehicle.title, vehicle.vehicleType)) {
         VehicleHeroModel.PARS -> R.drawable.vehicle_hero_pars
         VehicleHeroModel.PEUGEOT_405 -> R.drawable.vehicle_hero_405
         VehicleHeroModel.PEUGEOT_206 -> R.drawable.vehicle_hero_206
@@ -310,6 +310,9 @@ private fun VehicleDetailHero(vehicle: VehicleEntity, accent: Color, onBack: () 
         VehicleHeroModel.BAJAJ_NS200 -> R.drawable.vehicle_hero_ns200
         VehicleHeroModel.YAMAHA_NMAX155 -> R.drawable.vehicle_hero_nmax155
         VehicleHeroModel.HONDA_CLICK150 -> R.drawable.vehicle_hero_click150
+        VehicleHeroModel.TAXI_SAMAND -> R.drawable.vehicle_hero_taxi_samand
+        VehicleHeroModel.TAXI_PRIDE_131 -> R.drawable.vehicle_hero_taxi_pride
+        VehicleHeroModel.TAXI_PEUGEOT_405 -> R.drawable.vehicle_hero_taxi_405
         null -> null
     }
     val genericCar = hero == null && useGenericCarHero(vehicle.vehicleType)

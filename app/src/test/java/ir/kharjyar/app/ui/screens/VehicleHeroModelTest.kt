@@ -86,6 +86,30 @@ class VehicleHeroModelTest {
   }
   assertNull(vehicleHeroModel("Honda CG125", "وانت"))
  }
+ @Test fun taxiImagesAreChosenOnlyForMatchingTaxiModels() {
+  val cases = listOf(
+   Triple("سمند LX", VehicleHeroModel.TAXI_SAMAND, VehicleHeroModel.SAMAND),
+   Triple("پراید ۱۳۱", VehicleHeroModel.TAXI_PRIDE_131, VehicleHeroModel.PRIDE_131),
+   Triple("پژو ۴۰۵ GLX", VehicleHeroModel.TAXI_PEUGEOT_405, VehicleHeroModel.PEUGEOT_405)
+  )
+  cases.forEach { (title, taxi, regular) ->
+   assertEquals(taxi, vehicleHeroForDisplay(title, "تاکسی"))
+   assertEquals(regular, vehicleHeroForDisplay(title, "خودرو سواری"))
+   assertNull(vehicleHeroForDisplay(title, "وانت"))
+  }
+  assertEquals(VehicleHeroModel.TARA, vehicleHeroForDisplay("تارا", "تاکسی"))
+  assertNull(vehicleHeroForDisplay("پراید ۱۵۱", "تاکسی"))
+  assertNull(vehicleHeroForDisplay("خودروی ناشناخته", "تاکسی"))
+ }
+ @Test fun unknownMotorcyclesUseCgOnlyAsADisplayFallback() {
+  assertNull(vehicleHeroModel("موتور ناشناخته", "موتورسیکلت"))
+  assertEquals(VehicleHeroModel.HONDA_CG125, vehicleHeroForDisplay("موتور ناشناخته", "موتورسیکلت"))
+  assertEquals(VehicleHeroModel.HONDA_CG125, vehicleHeroForDisplay("Honda CB125", "موتورسیکلت"))
+  assertEquals(VehicleHeroModel.BAJAJ_NS200, vehicleHeroForDisplay("Pulsar NS200", "موتورسیکلت"))
+  assertEquals(VehicleHeroModel.HONDA_CLICK150, vehicleHeroForDisplay("هوندا کلیک ۱۵۰", "موتورسیکلت"))
+  assertNull(vehicleHeroForDisplay("ناشناخته", "وانت"))
+  assertNull(vehicleHeroForDisplay("ناشناخته", "خودرو سواری"))
+ }
  @Test fun genericCarOnlyUsedForPassengerCars() {
   org.junit.Assert.assertTrue(useGenericCarHero("خودرو سواری"))
   org.junit.Assert.assertTrue(useGenericCarHero("تاکسی"))

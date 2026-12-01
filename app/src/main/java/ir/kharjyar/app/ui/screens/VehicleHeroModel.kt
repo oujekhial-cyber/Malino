@@ -9,7 +9,21 @@ internal enum class VehicleHeroModel {
     QUICK, TARA, SAINA_S, X55_PRO, JAC_S5, TIGGO_7_PRO, ARRIZO_6_PRO, FIDELITY_PRIME,
     PEUGEOT_206_SD, SOREN_PLUS, TIBA_2, TONDAR_90, DENA_BASE,
     TIGGO_8_PRO_MAX, DIGNITY_PRIME, LAMARI_EAMA, JAC_J4,
-    HONDA_CG125, BAJAJ_NS200, YAMAHA_NMAX155, HONDA_CLICK150
+    HONDA_CG125, BAJAJ_NS200, YAMAHA_NMAX155, HONDA_CLICK150,
+    TAXI_SAMAND, TAXI_PRIDE_131, TAXI_PEUGEOT_405
+}
+
+/** Choose display-only samples without treating a fallback as a detected model. */
+internal fun vehicleHeroForDisplay(title: String, type: String): VehicleHeroModel? {
+    val model = vehicleHeroModel(title, type)
+    val kind = Digits.normalizeForMatch(type).trim().lowercase()
+    if (kind == "تاکسی") return when (model) {
+        VehicleHeroModel.SAMAND -> VehicleHeroModel.TAXI_SAMAND
+        VehicleHeroModel.PRIDE_131 -> VehicleHeroModel.TAXI_PRIDE_131
+        VehicleHeroModel.PEUGEOT_405 -> VehicleHeroModel.TAXI_PEUGEOT_405
+        else -> model
+    }
+    return model ?: if ("موتور" in kind) VehicleHeroModel.HONDA_CG125 else null
 }
 
 /** The generic sedan is only appropriate for passenger cars, never bikes or commercial vehicles. */

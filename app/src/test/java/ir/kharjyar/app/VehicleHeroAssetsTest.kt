@@ -15,7 +15,8 @@ class VehicleHeroAssetsTest {
             "TONDAR_90" to "tondar90", "DENA_BASE" to "denabase", "TIGGO_8_PRO_MAX" to "tiggo8promax",
             "DIGNITY_PRIME" to "dignityprime", "LAMARI_EAMA" to "lamarieama", "JAC_J4" to "jacj4",
             "HONDA_CG125" to "cg125", "BAJAJ_NS200" to "ns200",
-            "YAMAHA_NMAX155" to "nmax155", "HONDA_CLICK150" to "click150"
+            "YAMAHA_NMAX155" to "nmax155", "HONDA_CLICK150" to "click150",
+            "TAXI_SAMAND" to "taxi_samand", "TAXI_PRIDE_131" to "taxi_pride", "TAXI_PEUGEOT_405" to "taxi_405"
         )
         assets.forEach { (model, file) ->
             assertTrue(model, screen.contains("VehicleHeroModel.$model -> R.drawable.vehicle_hero_$file"))
@@ -30,6 +31,7 @@ class VehicleHeroAssetsTest {
         assertTrue(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" && String(header, 8, 4, Charsets.US_ASCII) == "WEBP")
         assertTrue(screen.contains("if (genericCar) R.drawable.vehicle_hero_generic_car else R.drawable.vehicle_detail_road"))
         assertTrue(screen.contains("hero == null && !genericCar"))
+        assertTrue(screen.contains("vehicleHeroForDisplay(vehicle.title, vehicle.vehicleType)"))
         assertTrue(screen.contains("تصویر نمونه"))
     }
 }
