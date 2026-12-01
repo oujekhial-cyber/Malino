@@ -11,6 +11,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -39,13 +42,15 @@ class VehicleDetailTabsTest {
         compose.setContent {
             var tab by remember { mutableIntStateOf(0) }
             MaterialTheme {
-                VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.RIAL, tab, { tab = it }, {}, { add = true }, { marked = it.id })
+                VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.RIAL, tab, { tab = it }, {}, { add = true }, onMarkRead = { marked = it.id })
             }
         }
         compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-tab-messages"))
         compose.onNodeWithTag("vehicle-tab-messages").assertIsSelected()
         compose.onNodeWithTag("vehicle-tab-services").assertIsNotSelected()
-        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasText("علامت‌گذاری به‌عنوان خوانده‌شده"))
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-message-1"))
+        compose.onNodeWithTag("vehicle-message-1").performClick()
+        compose.onNodeWithText("مبلغ جریمه ۱۰۰۰۰ ریال").assertExists()
         compose.onNodeWithText("علامت‌گذاری به‌عنوان خوانده‌شده").performClick()
         compose.runOnIdle { assertEquals(1L, marked) }
         compose.onNodeWithTag("vehicle-service-2").assertDoesNotExist()
@@ -67,7 +72,7 @@ class VehicleDetailTabsTest {
             val palette = listOf(Palette.OCEAN, Palette.GOLD, Palette.VIOLET)[style]
             val mode = if (style == 1) ThemeMode.DARK else ThemeMode.LIGHT
             KharjYarTheme(mode, palette) {
-                VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.TOMAN, tab, { tab = it }, {}, {}, {})
+                VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.TOMAN, tab, { tab = it }, {}, {}, onMarkRead = {})
             }
         }
         for (i in 0..2) {
@@ -81,6 +86,41 @@ class VehicleDetailTabsTest {
             compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasText("هنوز سابقه سرویسی ثبت نشده است."))
             compose.onNodeWithText("هنوز سابقه سرویسی ثبت نشده است.").assertExists()
         }
+    }
+
+    @Test fun serviceCardsExposeSwipeEditAndDelete() {
+        val vehicle = VehicleEntity(id = 1, title = "خودرو", plate = "86س673ایران73")
+        val service = VehicleOilServiceEntity(id = 2, vehicleId = 1, servicedAt = 1, currentKm = 100, nextKm = 200, nextDueAt = Long.MAX_VALUE)
+        val records = vehicleDetailRecords(vehicle, listOf(service), emptyList())
+        var edit: Long? = null
+        var delete: Long? = null
+        compose.setContent {
+            MaterialTheme {
+                VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.RIAL, 1, {}, {}, {},
+                    onEditService = { edit = it.id }, onDeleteService = { delete = it.id }, onMarkRead = {})
+            }
+        }
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-2"))
+        compose.onNodeWithTag("vehicle-service-2").performTouchInput { swipeRight(durationMillis = 700) }
+        compose.runOnIdle { assertEquals(2L, edit) }
+        compose.onNodeWithTag("vehicle-service-2").performTouchInput { swipeLeft(durationMillis = 700) }
+        compose.runOnIdle { assertEquals(2L, delete) }
+    }
+
+    @Test fun fineCardShowsParsedFieldsAndOpensFullMessage() {
+        val vehicle = VehicleEntity(id = 1, title = "پژو", plate = "86س673ایران73")
+        val body = "نوع تخلف: توقف ممنوع\nتاریخ تخلف: ۱۴۰۴/۰۲/۱۰\nمبلغ جریمه: ۱،۵۰۰،۰۰۰ ریال"
+        val message = CivicMessageEntity(id = 8, vehicleId = 1, kind = CivicMessageKind.TRAFFIC_FINE, sender = "راهور", body = body, receivedAt = 1, fingerprint = "8")
+        val records = vehicleDetailRecords(vehicle, emptyList(), listOf(message))
+        compose.setContent {
+            MaterialTheme { VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.RIAL, 0, {}, {}, {}, onMarkRead = {}) }
+        }
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-message-8"))
+        compose.onNodeWithText("توقف ممنوع").assertExists()
+        compose.onNodeWithText("۱۴۰۴/۰۲/۱۰").assertExists()
+        compose.onNodeWithTag("vehicle-message-8").performClick()
+        compose.onNodeWithText(body).assertExists()
+        compose.onNodeWithText("بستن").performClick()
     }
 
 }

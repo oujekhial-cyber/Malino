@@ -27,6 +27,7 @@ import ir.kharjyar.app.ui.components.ModernChoiceDialog
 import ir.kharjyar.app.ui.components.ModernChoiceOption
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -77,9 +78,6 @@ import ir.kharjyar.app.ui.components.opaqueCardTint
 import ir.kharjyar.app.ui.components.SwipeActionRow
 import ir.kharjyar.app.ui.components.VehicleGraphic
 import ir.kharjyar.app.ui.components.normalizeVehicleTitle
-import ir.kharjyar.app.ui.components.vehicleGraphicKind
-import ir.kharjyar.app.ui.components.VehicleGraphicKind
-import ir.kharjyar.app.work.LifeReminderWorker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,12 +85,12 @@ import kotlinx.coroutines.launch
 private const val VEHICLE_ENTRY=1
 private const val SERVICE_ENTRY=2
 
-@Composable fun VehiclesScreen(vm:AppViewModel){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val messages by dao.observeMessages().collectAsState(initial=emptyList());val services by dao.observeOilServices().collectAsState(initial=emptyList());val settings by vm.settings.collectAsState();val pending by vm.pendingFeatureCommand.collectAsState();val vehicleDraft=pending?.takeIf{it.action=="vehicle_record"};val scope=rememberCoroutineScope();var entry by remember(vehicleDraft){mutableStateOf<Int?>(if(vehicleDraft!=null)VEHICLE_ENTRY else null)};var chooser by remember{mutableStateOf(false)};var filter by remember{mutableStateOf<Int?>(null)};var selectedVehicleId by remember{mutableStateOf<Long?>(null)};var editingVehicleId by remember{mutableStateOf<Long?>(null)};var pendingDelete by remember{mutableStateOf<VehicleEntity?>(null)};var vehicleOrder by remember{mutableStateOf<List<Long>>(emptyList())};var draggingPlateId by remember{mutableStateOf<Long?>(null)};var plateDragY by remember{mutableFloatStateOf(0f)};var dragStartIndex by remember{mutableIntStateOf(-1)};var dragTargetIndex by remember{mutableIntStateOf(-1)};var vehicleAutoScrollEdge by remember{mutableIntStateOf(0)};var vehicleAutoScrollJob by remember{mutableStateOf<Job?>(null)};var settlingVehicleIds by remember{mutableStateOf<Set<Long>>(emptySet())};val displacedCardY=remember{Animatable(0f)};val cardHeights=remember{mutableStateMapOf<Long,Float>()};val cardWindowY=remember{mutableStateMapOf<Long,Float>()};val vehicleEdgePx=with(LocalDensity.current){96.dp.toPx()};val vehicleScrollStepPx=with(LocalDensity.current){7.dp.toPx()};val vehicleWindowHeightPx=with(LocalDensity.current){LocalConfiguration.current.screenHeightDp.dp.toPx()}
+@Composable fun VehiclesScreen(vm:AppViewModel){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val messages by dao.observeMessages().collectAsState(initial=emptyList());val services by dao.observeOilServices().collectAsState(initial=emptyList());val settings by vm.settings.collectAsState();val pending by vm.pendingFeatureCommand.collectAsState();val vehicleDraft=pending?.takeIf{it.action=="vehicle_record"};val scope=rememberCoroutineScope();var entry by remember(vehicleDraft){mutableStateOf<Int?>(if(vehicleDraft!=null)VEHICLE_ENTRY else null)};var chooser by remember{mutableStateOf(false)};var filter by remember{mutableStateOf<Int?>(null)};var selectedVehicleId by remember{mutableStateOf<Long?>(null)};var editingVehicleId by remember{mutableStateOf<Long?>(null)};var editingServiceId by remember{mutableStateOf<Long?>(null)};var pendingDelete by remember{mutableStateOf<VehicleEntity?>(null)};var vehicleOrder by remember{mutableStateOf<List<Long>>(emptyList())};var draggingPlateId by remember{mutableStateOf<Long?>(null)};var plateDragY by remember{mutableFloatStateOf(0f)};var dragStartIndex by remember{mutableIntStateOf(-1)};var dragTargetIndex by remember{mutableIntStateOf(-1)};var vehicleAutoScrollEdge by remember{mutableIntStateOf(0)};var vehicleAutoScrollJob by remember{mutableStateOf<Job?>(null)};var settlingVehicleIds by remember{mutableStateOf<Set<Long>>(emptySet())};val displacedCardY=remember{Animatable(0f)};val cardHeights=remember{mutableStateMapOf<Long,Float>()};val cardWindowY=remember{mutableStateMapOf<Long,Float>()};val vehicleEdgePx=with(LocalDensity.current){96.dp.toPx()};val vehicleScrollStepPx=with(LocalDensity.current){7.dp.toPx()};val vehicleWindowHeightPx=with(LocalDensity.current){LocalConfiguration.current.screenHeightDp.dp.toPx()}
  var detailTab by rememberSaveable(selectedVehicleId){mutableIntStateOf(0)}
  LaunchedEffect(vehicles.map{it.id},settings.vehicleOrder){if(draggingPlateId==null){val valid=settings.vehicleOrder.filter{id->vehicles.any{it.id==id}};vehicleOrder=valid+vehicles.map{it.id}.filterNot{it in valid}}}
- BackHandler(enabled=entry!=null||selectedVehicleId!=null){if(entry!=null){entry=null;editingVehicleId=null}else selectedVehicleId=null}
- if(entry!=null){VehicleEntryPage(vm,entry!!,vehicles.firstOrNull{it.id==editingVehicleId},vehicleDraft,{entry=null;editingVehicleId=null;vm.clearFeatureCommand()},{entry=null;editingVehicleId=null;vm.clearFeatureCommand()},serviceVehicleId=selectedVehicleId);return}
- selectedVehicleId?.let{id->vehicles.firstOrNull{it.id==id}?.let{vehicle->VehiclePlateDetail(vehicle,people,services,messages,settings.moneyUnit,dao,detailTab,{detailTab=it},{selectedVehicleId=null},{entry=SERVICE_ENTRY});return}}
+ BackHandler(enabled=entry!=null||selectedVehicleId!=null){if(entry!=null){entry=null;editingVehicleId=null;editingServiceId=null}else selectedVehicleId=null}
+ if(entry!=null){VehicleEntryPage(vm,entry!!,vehicles.firstOrNull{it.id==editingVehicleId},vehicleDraft,{entry=null;editingVehicleId=null;editingServiceId=null;vm.clearFeatureCommand()},{entry=null;editingVehicleId=null;editingServiceId=null;vm.clearFeatureCommand()},serviceVehicleId=selectedVehicleId,existingService=services.firstOrNull{it.id==editingServiceId});return}
+ selectedVehicleId?.let{id->vehicles.firstOrNull{it.id==id}?.let{vehicle->VehiclePlateDetail(vehicle,people,services,messages,settings.moneyUnit,dao,vm.repo.db,detailTab,{detailTab=it},{selectedVehicleId=null},{editingServiceId=null;entry=SERVICE_ENTRY},{editingServiceId=it.id;entry=SERVICE_ENTRY});return}}
  fun allFines(v:VehicleEntity):List<CivicMessageEntity> = messages.filter { message ->
   message.kind==CivicMessageKind.TRAFFIC_FINE &&
    (message.vehicleId==v.id || (message.vehicleId==null && ir.kharjyar.app.core.sms.IranianPlateMatcher.matches(message.body,v.plate)))
@@ -138,16 +136,27 @@ private fun VehiclePlateDetail(
     messages: List<CivicMessageEntity>,
     unit: ir.kharjyar.app.core.money.MoneyUnit,
     dao: CivicDao,
+    vmDb: KharjYarDatabase,
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
     onBack: () -> Unit,
-    onAddService: () -> Unit
+    onAddService: () -> Unit,
+    onEditService: (VehicleOilServiceEntity) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var pendingDeleteService by remember { mutableStateOf<VehicleOilServiceEntity?>(null) }
     val ownerName = vehicle.ownerName.ifBlank { vehicle.ownerId?.let { id -> people.firstOrNull { it.id == id }?.name } ?: "خودم" }
     val records = remember(vehicle, services, messages) { vehicleDetailRecords(vehicle, services, messages) }
-    VehicleDetailContent(vehicle, ownerName, records, unit, selectedTab, onTabSelected, onBack, onAddService) { message ->
+    VehicleDetailContent(vehicle, ownerName, records, unit, selectedTab, onTabSelected, onBack, onAddService,
+        onEditService = onEditService, onDeleteService = { pendingDeleteService = it }) { message ->
         scope.launch { dao.updateMessage(message.copy(read = true, vehicleId = vehicle.id)) }
+    }
+    pendingDeleteService?.let { service ->
+        AlertDialog(onDismissRequest = { pendingDeleteService = null }, title = { Text("حذف سابقه سرویس؟") },
+            text = { Text("این سرویس و یادآور مربوط به آن حذف می‌شوند.") },
+            confirmButton = { TextButton(onClick = { scope.launch { deleteVehicleService(vmDb, context, service); pendingDeleteService = null } }) { Text("حذف") } },
+            dismissButton = { TextButton(onClick = { pendingDeleteService = null }) { Text("انصراف") } })
     }
 }
 
@@ -162,10 +171,13 @@ internal fun VehicleDetailContent(
     onTabSelected: (Int) -> Unit,
     onBack: () -> Unit,
     onAddService: () -> Unit,
+    onEditService: (VehicleOilServiceEntity) -> Unit = {},
+    onDeleteService: (VehicleOilServiceEntity) -> Unit = {},
     onMarkRead: (CivicMessageEntity) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
+    var selectedMessage by remember { mutableStateOf<CivicMessageEntity?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(vehiclePageBackground()).testTag("vehicle-detail"),
@@ -195,7 +207,7 @@ internal fun VehicleDetailContent(
             item(key = "message-heading") { Text("جرائم و پیامک‌های این پلاک", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             if (records.messages.isEmpty()) item(key = "no-messages") { EmptyDetailCard("هنوز پیامکی برای این پلاک ثبت نشده است.") }
             items(records.messages, key = { "message-${it.id}" }) { message ->
-                VehicleMessageCard(message, unit, accent, onMarkRead)
+                VehicleMessageCard(message, unit, accent) { selectedMessage = message }
             }
         } else {
             item(key = "service-heading") {
@@ -206,9 +218,20 @@ internal fun VehicleDetailContent(
             }
             if (records.services.isEmpty()) item(key = "no-services") { EmptyDetailCard("هنوز سابقه سرویسی ثبت نشده است.") }
             items(records.services, key = { "service-${it.id}" }) { service ->
-                VehicleServiceCard(service, accent)
+                SwipeActionRow(onEdit = { onEditService(service) }, onDelete = { onDeleteService(service) }) {
+                    VehicleServiceCard(service, accent)
+                }
             }
         }
+    }
+    selectedMessage?.let { message ->
+        AlertDialog(onDismissRequest = { selectedMessage = null }, title = { Text("متن کامل پیامک") },
+            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                Text(PersianDate.formatDateTime(message.receivedAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp)); Text(message.body)
+            } },
+            confirmButton = { TextButton(onClick = { selectedMessage = null }) { Text("بستن") } },
+            dismissButton = { if (!message.read) TextButton(onClick = { onMarkRead(message); selectedMessage = null }) { Text("علامت‌گذاری به‌عنوان خوانده‌شده") } })
     }
 }
 
@@ -256,20 +279,50 @@ private fun VehicleSectionHero(title: String, subtitle: String, icon: ImageVecto
 
 @Composable
 private fun VehicleDetailHero(vehicle: VehicleEntity, accent: Color, onBack: () -> Unit) {
-    // The photographic illustration is only used for the model it depicts. Other types keep their own artwork.
-    val isPars = vehicleGraphicKind(vehicle.title, vehicle.vehicleType) == VehicleGraphicKind.PEUGEOT_PARS
+    val hero = when (vehicleHeroModel(vehicle.title, vehicle.vehicleType)) {
+        VehicleHeroModel.PARS -> R.drawable.vehicle_hero_pars
+        VehicleHeroModel.PEUGEOT_405 -> R.drawable.vehicle_hero_405
+        VehicleHeroModel.PEUGEOT_206 -> R.drawable.vehicle_hero_206
+        VehicleHeroModel.SAMAND -> R.drawable.vehicle_hero_samand
+        VehicleHeroModel.PRIDE_131 -> R.drawable.vehicle_hero_pride
+        VehicleHeroModel.DENA_PLUS -> R.drawable.vehicle_hero_dena
+        VehicleHeroModel.SHAHIN -> R.drawable.vehicle_hero_shahin
+        VehicleHeroModel.PEUGEOT_207 -> R.drawable.vehicle_hero_207
+        VehicleHeroModel.QUICK -> R.drawable.vehicle_hero_quick
+        VehicleHeroModel.TARA -> R.drawable.vehicle_hero_tara
+        VehicleHeroModel.SAINA_S -> R.drawable.vehicle_hero_saina
+        VehicleHeroModel.X55_PRO -> R.drawable.vehicle_hero_x55pro
+        VehicleHeroModel.JAC_S5 -> R.drawable.vehicle_hero_jacs5
+        VehicleHeroModel.TIGGO_7_PRO -> R.drawable.vehicle_hero_tiggo7pro
+        VehicleHeroModel.ARRIZO_6_PRO -> R.drawable.vehicle_hero_arrizo6pro
+        VehicleHeroModel.FIDELITY_PRIME -> R.drawable.vehicle_hero_fidelityprime
+        VehicleHeroModel.PEUGEOT_206_SD -> R.drawable.vehicle_hero_206sd
+        VehicleHeroModel.SOREN_PLUS -> R.drawable.vehicle_hero_sorenplus
+        VehicleHeroModel.TIBA_2 -> R.drawable.vehicle_hero_tiba2
+        VehicleHeroModel.TONDAR_90 -> R.drawable.vehicle_hero_tondar90
+        VehicleHeroModel.DENA_BASE -> R.drawable.vehicle_hero_denabase
+        VehicleHeroModel.TIGGO_8_PRO_MAX -> R.drawable.vehicle_hero_tiggo8promax
+        VehicleHeroModel.DIGNITY_PRIME -> R.drawable.vehicle_hero_dignityprime
+        VehicleHeroModel.LAMARI_EAMA -> R.drawable.vehicle_hero_lamarieama
+        VehicleHeroModel.JAC_J4 -> R.drawable.vehicle_hero_jacj4
+        null -> null
+    }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(5.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 260.dp).background(Color(0xFF101B2D))) {
-            Image(painterResource(if (isPars) R.drawable.vehicle_hero_pars else R.drawable.vehicle_detail_road), contentDescription = null,
+            Image(painterResource(hero ?: R.drawable.vehicle_detail_road), contentDescription = null,
                 modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0xFF101D48).copy(.7f), Color.Transparent, Color(0xFF101D48).copy(.85f)))))
-            if (!isPars) Box(Modifier.align(Alignment.Center).padding(top = 20.dp), contentAlignment = Alignment.Center) {
+            if (hero == null) Box(Modifier.align(Alignment.Center).padding(top = 20.dp), contentAlignment = Alignment.Center) {
                 VehicleGraphic(vehicle.title,vehicle.vehicleType,Color(0xFFE6EEF7),size=160.dp,showBrandLogo=false,showTile=false)
+            } else {
+                Text("تصویر نمونه", Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 14.dp)
+                    .background(Color(0xFF101D48).copy(alpha = .78f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
             Column(Modifier.fillMaxWidth().heightIn(min = 260.dp).padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                        Icon(Icons.Filled.ArrowBack, "بازگشت به فهرست پلاک‌ها")
+                        Icon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) Icons.Filled.ArrowForward else Icons.Filled.ArrowBack, "بازگشت به فهرست پلاک‌ها")
                     }
                     Text("وسایل نقلیه", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -352,26 +405,39 @@ private fun VehicleDetailTab(selected: Boolean, onClick: () -> Unit, label: Stri
 }
 
 @Composable
-private fun VehicleMessageCard(message: CivicMessageEntity, unit: ir.kharjyar.app.core.money.MoneyUnit, accent: Color, onMarkRead: (CivicMessageEntity) -> Unit) {
+private fun VehicleMessageCard(message: CivicMessageEntity, unit: ir.kharjyar.app.core.money.MoneyUnit, accent: Color, onOpen: () -> Unit) {
     val isFine = message.kind == CivicMessageKind.TRAFFIC_FINE
     val color = if (isFine) MaterialTheme.colorScheme.error else accent
-    val amount = if (isFine) ir.kharjyar.app.core.sms.TrafficFineParser.amountRial(message.body) else null
-    Card(Modifier.fillMaxWidth().testTag("vehicle-message-${message.id}"), shape = RoundedCornerShape(20.dp),
+    val details = remember(message.body) { ir.kharjyar.app.core.sms.TrafficFineDetailsParser.parse(message.body) }
+    Card(Modifier.fillMaxWidth().testTag("vehicle-message-${message.id}").clickable(onClick = onOpen), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, color.copy(alpha = .25f)), elevation = CardDefaults.cardElevation(2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)), elevation = CardDefaults.cardElevation(3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (isFine) Icons.Filled.ReceiptLong else Icons.Filled.MailOutline, null, tint = color, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(7.dp))
-                Text(if (isFine) "جریمه" else "پیامک", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = color)
+                Surface(shape = RoundedCornerShape(15.dp), color = opaqueCardTint(color, MaterialTheme.colorScheme.surface, .14f)) {
+                    Icon(if (isFine) Icons.Filled.ReceiptLong else Icons.Filled.MailOutline, null, Modifier.padding(10.dp).size(22.dp), tint = color)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (isFine) details.title ?: "جریمه رانندگی" else "پیامک وسیله نقلیه", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("برای مشاهده متن کامل لمس کنید", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (LocalLayoutDirection.current == LayoutDirection.Rtl) Icons.Filled.ChevronLeft else Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (!isFine) "تاریخ دریافت" else if (details.offenceDate != null) "تاریخ تخلف" else "تاریخ تخلف نامشخص", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (isFine) details.offenceDate?.format() ?: "—" else PersianDate.formatDateTime(message.receivedAt), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                if (isFine) Column(Modifier.weight(1f)) {
+                    Text("مبلغ جریمه", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(details.amountRial?.let { Money.format(it, unit) } ?: "نامشخص", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = color)
+                }
                 if (!message.read) Surface(color = opaqueCardTint(color, MaterialTheme.colorScheme.surface, .13f), shape = RoundedCornerShape(50)) {
-                    Text("جدید", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = color, style = MaterialTheme.typography.labelSmall)
+                    Text("جدید", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = color, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            Text(PersianDate.formatDateTime(message.receivedAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(message.body, style = MaterialTheme.typography.bodyMedium)
-            if (amount != null) Text(Money.format(amount, unit), color = color, fontWeight = FontWeight.Bold)
-            if (!message.read) TextButton(onClick = { onMarkRead(message) }) { Text("علامت‌گذاری به‌عنوان خوانده‌شده") }
         }
     }
 }
@@ -467,9 +533,9 @@ private fun PlateNumberBox(value:String,placeholder:String,maxLength:Int,width:a
  val colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.Black,unfocusedTextColor=Color.Black,focusedContainerColor=Color.White,unfocusedContainerColor=Color.White,cursorColor=Color.Black,focusedBorderColor=Color(0xFF17458A),unfocusedBorderColor=Color(0xFF777777))
  Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text("پلاک موتورسیکلت",style=MaterialTheme.typography.labelLarge);CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){Card(shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFFF4F4F4))){Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){Box(Modifier.width(30.dp).height(112.dp).background(Color(0xFF17458A),RoundedCornerShape(6.dp)),contentAlignment=Alignment.Center){Text("IR",color=Color.White,fontWeight=FontWeight.Bold)};Column(Modifier.width(160.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(top,{emit(t=Digits.normalize(it).filter(Char::isDigit).take(3))},placeholder={Text("۱۲۳",color=Color.Gray)},singleLine=true,textStyle=LocalTextStyle.current.copy(color=Color.Black,textAlign=androidx.compose.ui.text.style.TextAlign.Center),colors=colors,modifier=Modifier.fillMaxWidth().height(52.dp));OutlinedTextField(bottom,{emit(b=Digits.normalize(it).filter(Char::isDigit).take(5))},placeholder={Text("۱۲۳۴۵",color=Color.Gray)},singleLine=true,textStyle=LocalTextStyle.current.copy(color=Color.Black,textAlign=androidx.compose.ui.text.style.TextAlign.Center),colors=colors,modifier=Modifier.fillMaxWidth().height(52.dp))}}}};Text("سه رقم در ردیف بالا و پنج رقم در ردیف پایین",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
 }
-@Composable private fun VehicleEntryPage(vm:AppViewModel,kind:Int,existing:VehicleEntity?=null,draft:AppViewModel.PendingFeatureCommand?=null,onDone:()->Unit,onCancel:()->Unit,serviceVehicleId:Long?=null){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val context=LocalContext.current;val scope=rememberCoroutineScope();var title by remember(existing?.id,draft){mutableStateOf(existing?.title?:draft?.let{it.title.ifBlank{it.details}}.orEmpty())};var plate by remember(existing?.id){mutableStateOf(existing?.plate?:"12س345ایران11")};var owner by remember(existing?.id){mutableStateOf(existing?.ownerId)};var ownerName by remember(existing?.id){mutableStateOf(existing?.ownerName.orEmpty())};var customOwner by remember(existing?.id){mutableStateOf(existing?.ownerName?.isNotBlank()==true)};var vehicleType by remember(existing?.id){mutableStateOf(existing?.vehicleType?:"خودرو سواری")};var plateKind by remember(existing?.id){mutableStateOf(existing?.plate?.let(::plateKindOf)?:PlateKind.PERSONAL)};var freeZone by remember(existing?.id){mutableStateOf(existing?.plate?.takeIf{it.startsWith("آزاد-")}?.substringAfter("آزاد-")?.substringBefore('|')?:"کیش")};var vehicleId by remember(serviceVehicleId){mutableStateOf(serviceVehicleId?:vehicles.firstOrNull()?.id)};var currentKm by remember{mutableStateOf("")};var intervalKm by remember{mutableStateOf("5000")};var oilType by remember{mutableStateOf("")};var note by remember{mutableStateOf("")};var due by remember{mutableStateOf(PersianDate.today().plusMonths(6))};var serviceType by remember{mutableStateOf("تعویض روغن")};val serviceParts=listOf("فیلتر روغن","فیلتر اتاق","فیلتر هوا","صافی بنزین","روغن هیدرولیک","روغن ترمز","روغن گیربکس");val partStates=remember{mutableStateMapOf<String,String>()};val isVehicle=kind==VEHICLE_ENTRY;val accent=if(isVehicle)Color(0xFF1B8F52) else Color(0xFFD33B45);val vehicleTypes=listOf("خودرو سواری","تاکسی","موتورسیکلت","وانت","کامیون","تریلر","اتوبوس","مینی‌بوس","ماشین‌آلات","سایر");val isMotorcycle=vehicleType=="موتورسیکلت";val motorcycleDigits=Digits.normalize(plate).filter(Char::isDigit);val specialPayload=platePayload(plate);val canonicalPlate=when{isMotorcycle->motorcycleDigits.takeIf{it.length==8}?.let{"موتور${it.take(3)}/${it.drop(3)}"};plateKind==PlateKind.PERSONAL->ir.kharjyar.app.core.sms.IranianPlateMatcher.canonical(plate);plateKind==PlateKind.FREE_ZONE&&specialPayload.length==5->"آزاد-$freeZone|$specialPayload";specialPayload.length==7->plateKind.prefix+specialPayload;else->null}
+@Composable private fun VehicleEntryPage(vm:AppViewModel,kind:Int,existing:VehicleEntity?=null,draft:AppViewModel.PendingFeatureCommand?=null,onDone:()->Unit,onCancel:()->Unit,serviceVehicleId:Long?=null,existingService:VehicleOilServiceEntity?=null){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val context=LocalContext.current;val scope=rememberCoroutineScope();var title by remember(existing?.id,draft){mutableStateOf(existing?.title?:draft?.let{it.title.ifBlank{it.details}}.orEmpty())};var plate by remember(existing?.id){mutableStateOf(existing?.plate?:"12س345ایران11")};var owner by remember(existing?.id){mutableStateOf(existing?.ownerId)};var ownerName by remember(existing?.id){mutableStateOf(existing?.ownerName.orEmpty())};var customOwner by remember(existing?.id){mutableStateOf(existing?.ownerName?.isNotBlank()==true)};var vehicleType by remember(existing?.id){mutableStateOf(existing?.vehicleType?:"خودرو سواری")};var plateKind by remember(existing?.id){mutableStateOf(existing?.plate?.let(::plateKindOf)?:PlateKind.PERSONAL)};var freeZone by remember(existing?.id){mutableStateOf(existing?.plate?.takeIf{it.startsWith("آزاد-")}?.substringAfter("آزاد-")?.substringBefore('|')?:"کیش")};var vehicleId by remember(serviceVehicleId,existingService?.id){mutableStateOf(existingService?.vehicleId?:serviceVehicleId?:vehicles.firstOrNull()?.id)};var currentKm by remember(existingService?.id){mutableStateOf(existingService?.currentKm?.toString().orEmpty())};var intervalKm by remember(existingService?.id){mutableStateOf(existingService?.let{(it.nextKm-it.currentKm).coerceAtLeast(0).toString()}?:"5000")};var oilType by remember(existingService?.id){mutableStateOf(existingService?.oilType.orEmpty())};var note by remember(existingService?.id){mutableStateOf(existingService?.note.orEmpty())};var due by remember(existingService?.id){mutableStateOf(existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE}?.let{PersianDate.fromMillis(it)}?:PersianDate.today().plusMonths(6))};var serviceType by remember(existingService?.id){mutableStateOf(existingService?.serviceType?:"تعویض روغن")};val serviceParts=listOf("فیلتر روغن","فیلتر اتاق","فیلتر هوا","صافی بنزین","روغن هیدرولیک","روغن ترمز","روغن گیربکس");val partStates=remember(existingService?.id){mutableStateMapOf<String,String>().apply{existingService?.partsStatus.orEmpty().split("؛").forEach{part->val pos=part.indexOf(':');if(pos>0)put(part.substring(0,pos).trim(),part.substring(pos+1).trim())}}};val otherPartStatus=remember(existingService?.id){existingService?.partsStatus.orEmpty().split("؛").map{it.trim()}.filter{it.isNotEmpty()&&!it.contains(':')}};val isVehicle=kind==VEHICLE_ENTRY;val accent=if(isVehicle)Color(0xFF1B8F52) else Color(0xFFD33B45);val vehicleTypes=listOf("خودرو سواری","تاکسی","موتورسیکلت","وانت","کامیون","تریلر","اتوبوس","مینی‌بوس","ماشین‌آلات","سایر");val isMotorcycle=vehicleType=="موتورسیکلت";val motorcycleDigits=Digits.normalize(plate).filter(Char::isDigit);val specialPayload=platePayload(plate);val canonicalPlate=when{isMotorcycle->motorcycleDigits.takeIf{it.length==8}?.let{"موتور${it.take(3)}/${it.drop(3)}"};plateKind==PlateKind.PERSONAL->ir.kharjyar.app.core.sms.IranianPlateMatcher.canonical(plate);plateKind==PlateKind.FREE_ZONE&&specialPayload.length==5->"آزاد-$freeZone|$specialPayload";specialPayload.length==7->plateKind.prefix+specialPayload;else->null}
  LaunchedEffect(vehicles, serviceVehicleId) { if (vehicleId == null && !isVehicle) vehicleId = serviceVehicleId?.takeIf { id -> vehicles.any { it.id == id } } ?: vehicles.firstOrNull()?.id }
- Column(Modifier.fillMaxSize().background(vehiclePageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){TextButton(onCancel){Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به فهرست")};VehicleSectionHero(if(isVehicle&&existing!=null)"ویرایش وسیله نقلیه" else if(isVehicle)"ثبت وسیله نقلیه و پلاک" else "ثبت سرویس و تعویض روغن",if(isVehicle)"مشخصات وسیله، مالک و قالب پلاک" else "کیلومتر، قطعات و موعد سرویس بعدی",if(isVehicle)Icons.Filled.DirectionsCar else Icons.Filled.Build,listOf((if(isVehicle)"نوع وسیله" else "کیلومتر فعلی") to (if(isVehicle)vehicleType else currentKm.ifBlank{"—"}), (if(isVehicle)"نوع پلاک" else "سرویس") to (if(isVehicle)plateKind.label else serviceType)));if(isVehicle){
+ Column(Modifier.fillMaxSize().background(vehiclePageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){TextButton(onCancel){Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به فهرست")};VehicleSectionHero(if(isVehicle&&existing!=null)"ویرایش وسیله نقلیه" else if(isVehicle)"ثبت وسیله نقلیه و پلاک" else if(existingService!=null)"ویرایش سرویس" else "ثبت سرویس و تعویض روغن",if(isVehicle)"مشخصات وسیله، مالک و قالب پلاک" else "کیلومتر، قطعات و موعد سرویس بعدی",if(isVehicle)Icons.Filled.DirectionsCar else Icons.Filled.Build,listOf((if(isVehicle)"نوع وسیله" else "کیلومتر فعلی") to (if(isVehicle)vehicleType else currentKm.ifBlank{"—"}), (if(isVehicle)"نوع پلاک" else "سرویس") to (if(isVehicle)plateKind.label else serviceType)));if(isVehicle){
  Text("نوع وسیله نقلیه",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){vehicleTypes.forEach{type->FilterChip(vehicleType==type,{if(vehicleType!=type){vehicleType=type;plate="";plateKind=when(type){"تاکسی"->PlateKind.TAXI;"کامیون","تریلر","اتوبوس","مینی‌بوس"->PlateKind.PUBLIC;"ماشین‌آلات"->PlateKind.AGRICULTURAL;else->PlateKind.PERSONAL}}},{Text(type)})}}
  OutlinedTextField(title,{title=it},label={Text(if(isMotorcycle)"نام یا مدل موتورسیکلت" else "نام یا مدل وسیله نقلیه")},modifier=Modifier.fillMaxWidth())
  Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp),color=accent.copy(.08f),border=BorderStroke(1.dp,accent.copy(.25f))){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){VehicleGraphic(title,vehicleType,accent,size=68.dp);Spacer(Modifier.width(12.dp));Column{Text("نمای گرافیکی وسیله",fontWeight=FontWeight.Bold);Text(if(title.isBlank())"با نوشتن مدل، تصویر متناسب انتخاب می‌شود" else title,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
@@ -495,5 +561,5 @@ private fun PlateNumberBox(value:String,placeholder:String,maxLength:Int,width:a
   Text("تسمه تایم معمولاً هر ۶۰٬۰۰۰ کیلومتر تعویض می‌شود. یادآوری این سرویس کیلومتری است و تاریخ اجباری ندارد.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
  }
  OutlinedTextField(note,{note=it},label={Text("توضیحات")},modifier=Modifier.fillMaxWidth())
-};Button({scope.launch{if(isVehicle){val value=VehicleEntity(id=existing?.id?:0,ownerId=if(customOwner)null else owner,title=normalizeVehicleTitle(title),plate=canonicalPlate?:return@launch,vehicleType=vehicleType,ownerName=if(customOwner)ownerName.trim()else "");if(existing==null)dao.insertVehicle(value)else dao.updateVehicle(value)}else{val selected=vehicles.firstOrNull{it.id==vehicleId}?:return@launch;val nowKm=currentKm.toIntOrNull()?:0;val defaultInterval=if(serviceType=="تعویض تسمه تایم")60000 else 5000;val nextKm=nowKm+(intervalKm.toIntOrNull()?:defaultInterval);val hasDate=serviceType=="تعویض روغن";val at=if(hasDate)due.startOfDayMillis()+9*60*60*1000L else Long.MAX_VALUE;val reminderId=if(hasDate){val id=vm.repo.db.reminderDao().insert(ReminderEntity(title="$serviceType ${selected.title}",category="سرویس خودرو",note="پلاک ${selected.plate} — موعد کیلومتر ${Digits.toPersian(nextKm.toString())}",nextAt=at));LifeReminderWorker.schedule(context,id,at);id}else null;val statuses=partStates.filterValues{it.isNotBlank()}.entries.joinToString("؛ "){"${it.key}: ${it.value}"};dao.insertOilService(VehicleOilServiceEntity(vehicleId=selected.id,servicedAt=System.currentTimeMillis(),currentKm=nowKm,nextKm=nextKm,nextDueAt=at,oilType=oilType.trim(),note=note.trim(),reminderId=reminderId,serviceType=serviceType,partsStatus=statuses))};showSavedMessage(context,"اطلاعات وسیله نقلیه");onDone()}},enabled=if(isVehicle)title.isNotBlank()&&canonicalPlate!=null&&(!customOwner||ownerName.isNotBlank()) else vehicleId!=null&&currentKm.isNotBlank(),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.5.dp,accent)){Text(if(isVehicle&&existing!=null)"ذخیره تغییرات" else if(isVehicle)"ثبت وسیله نقلیه" else "ثبت سرویس و فعال‌سازی یادآور")}}
+};Button({scope.launch{if(isVehicle){val value=VehicleEntity(id=existing?.id?:0,ownerId=if(customOwner)null else owner,title=normalizeVehicleTitle(title),plate=canonicalPlate?:return@launch,vehicleType=vehicleType,ownerName=if(customOwner)ownerName.trim()else "");if(existing==null)dao.insertVehicle(value)else dao.updateVehicle(value)}else{val selected=vehicles.firstOrNull{it.id==vehicleId}?:return@launch;val nowKm=currentKm.toIntOrNull()?:0;val defaultInterval=if(serviceType=="تعویض تسمه تایم")60000 else 5000;val nextKm=nowKm+(intervalKm.toIntOrNull()?:defaultInterval);val hasDate=serviceType=="تعویض روغن"||(serviceType!="تعویض تسمه تایم"&&existingService?.nextDueAt?.let{it!=Long.MAX_VALUE}==true);val at=if(hasDate){val oldAt=existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE};if(oldAt!=null&&PersianDate.fromMillis(oldAt)==due)oldAt else due.startOfDayMillis()+9*60*60*1000L}else Long.MAX_VALUE;val statuses=(partStates.filterValues{it.isNotBlank()}.entries.map{"${it.key}: ${it.value}"}+otherPartStatus).joinToString("؛ ");val row=VehicleOilServiceEntity(id=existingService?.id?:0,vehicleId=selected.id,servicedAt=existingService?.servicedAt?:System.currentTimeMillis(),currentKm=nowKm,nextKm=nextKm,nextDueAt=at,oilType=oilType.trim(),note=note.trim(),reminderId=existingService?.reminderId,serviceType=serviceType,partsStatus=statuses);saveVehicleService(vm.repo.db,context,selected,row,existingService)};showSavedMessage(context,"اطلاعات وسیله نقلیه");onDone()}},enabled=if(isVehicle)title.isNotBlank()&&canonicalPlate!=null&&(!customOwner||ownerName.isNotBlank()) else vehicleId!=null&&currentKm.isNotBlank(),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.5.dp,accent)){Text(if(isVehicle&&existing!=null || !isVehicle&&existingService!=null)"ذخیره تغییرات" else if(isVehicle)"ثبت وسیله نقلیه" else "ثبت سرویس و فعال‌سازی یادآور")}}
 }
