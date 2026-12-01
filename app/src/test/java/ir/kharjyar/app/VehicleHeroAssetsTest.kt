@@ -13,7 +13,9 @@ class VehicleHeroAssetsTest {
             "ARRIZO_6_PRO" to "arrizo6pro", "FIDELITY_PRIME" to "fidelityprime",
             "PEUGEOT_206_SD" to "206sd", "SOREN_PLUS" to "sorenplus", "TIBA_2" to "tiba2",
             "TONDAR_90" to "tondar90", "DENA_BASE" to "denabase", "TIGGO_8_PRO_MAX" to "tiggo8promax",
-            "DIGNITY_PRIME" to "dignityprime", "LAMARI_EAMA" to "lamarieama", "JAC_J4" to "jacj4"
+            "DIGNITY_PRIME" to "dignityprime", "LAMARI_EAMA" to "lamarieama", "JAC_J4" to "jacj4",
+            "HONDA_CG125" to "cg125", "BAJAJ_NS200" to "ns200",
+            "YAMAHA_NMAX155" to "nmax155", "HONDA_CLICK150" to "click150"
         )
         assets.forEach { (model, file) ->
             assertTrue(model, screen.contains("VehicleHeroModel.$model -> R.drawable.vehicle_hero_$file"))
@@ -22,7 +24,12 @@ class VehicleHeroAssetsTest {
             val header = image.inputStream().use { stream -> ByteArray(12).also { stream.read(it) } }
             assertTrue(file, String(header, 0, 4, Charsets.US_ASCII) == "RIFF" && String(header, 8, 4, Charsets.US_ASCII) == "WEBP")
         }
-        assertTrue(screen.contains("hero ?: R.drawable.vehicle_detail_road"))
+        val generic = File("src/main/res/drawable-nodpi/vehicle_hero_generic_car.webp")
+        assertTrue(generic.isFile && generic.length() > 1000)
+        val header = generic.inputStream().use { stream -> ByteArray(12).also { stream.read(it) } }
+        assertTrue(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" && String(header, 8, 4, Charsets.US_ASCII) == "WEBP")
+        assertTrue(screen.contains("if (genericCar) R.drawable.vehicle_hero_generic_car else R.drawable.vehicle_detail_road"))
+        assertTrue(screen.contains("hero == null && !genericCar"))
         assertTrue(screen.contains("تصویر نمونه"))
     }
 }

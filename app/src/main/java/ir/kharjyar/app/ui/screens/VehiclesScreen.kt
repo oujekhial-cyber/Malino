@@ -306,14 +306,19 @@ private fun VehicleDetailHero(vehicle: VehicleEntity, accent: Color, onBack: () 
         VehicleHeroModel.DIGNITY_PRIME -> R.drawable.vehicle_hero_dignityprime
         VehicleHeroModel.LAMARI_EAMA -> R.drawable.vehicle_hero_lamarieama
         VehicleHeroModel.JAC_J4 -> R.drawable.vehicle_hero_jacj4
+        VehicleHeroModel.HONDA_CG125 -> R.drawable.vehicle_hero_cg125
+        VehicleHeroModel.BAJAJ_NS200 -> R.drawable.vehicle_hero_ns200
+        VehicleHeroModel.YAMAHA_NMAX155 -> R.drawable.vehicle_hero_nmax155
+        VehicleHeroModel.HONDA_CLICK150 -> R.drawable.vehicle_hero_click150
         null -> null
     }
+    val genericCar = hero == null && useGenericCarHero(vehicle.vehicleType)
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(5.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 260.dp).background(Color(0xFF101B2D))) {
-            Image(painterResource(hero ?: R.drawable.vehicle_detail_road), contentDescription = null,
+            Image(painterResource(hero ?: if (genericCar) R.drawable.vehicle_hero_generic_car else R.drawable.vehicle_detail_road), contentDescription = null,
                 modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0xFF101D48).copy(.7f), Color.Transparent, Color(0xFF101D48).copy(.85f)))))
-            if (hero == null) Box(Modifier.align(Alignment.Center).padding(top = 20.dp), contentAlignment = Alignment.Center) {
+            if (hero == null && !genericCar) Box(Modifier.align(Alignment.Center).padding(top = 20.dp), contentAlignment = Alignment.Center) {
                 VehicleGraphic(vehicle.title,vehicle.vehicleType,Color(0xFFE6EEF7),size=160.dp,showBrandLogo=false,showTile=false)
             } else {
                 Text("تصویر نمونه", Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 14.dp)

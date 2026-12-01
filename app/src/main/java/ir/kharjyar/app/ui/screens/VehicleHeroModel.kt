@@ -8,16 +8,33 @@ internal enum class VehicleHeroModel {
     PARS, PEUGEOT_405, PEUGEOT_206, PEUGEOT_207, SAMAND, PRIDE_131, DENA_PLUS, SHAHIN,
     QUICK, TARA, SAINA_S, X55_PRO, JAC_S5, TIGGO_7_PRO, ARRIZO_6_PRO, FIDELITY_PRIME,
     PEUGEOT_206_SD, SOREN_PLUS, TIBA_2, TONDAR_90, DENA_BASE,
-    TIGGO_8_PRO_MAX, DIGNITY_PRIME, LAMARI_EAMA, JAC_J4
+    TIGGO_8_PRO_MAX, DIGNITY_PRIME, LAMARI_EAMA, JAC_J4,
+    HONDA_CG125, BAJAJ_NS200, YAMAHA_NMAX155, HONDA_CLICK150
 }
+
+/** The generic sedan is only appropriate for passenger cars, never bikes or commercial vehicles. */
+internal fun useGenericCarHero(type: String): Boolean =
+    Digits.normalizeForMatch(type).trim() in setOf("خودرو سواری", "تاکسی")
 
 internal fun vehicleHeroModel(title: String, type: String): VehicleHeroModel? {
     val value = Digits.normalizeForMatch(normalizeVehicleTitle(title)).lowercase()
     val kind = Digits.normalizeForMatch(type).lowercase()
     val compact = value.replace(Regex("[\\s_\\-]+"), "")
-    if (listOf("موتور", "وانت", "کامیون", "تریلر", "اتوبوس", "مینی", "ماشین آلات").any { Digits.normalizeForMatch(it) in kind }) return null
     fun number(n: String) = Regex("(?<![0-9])$n(?![0-9])").containsMatchIn(value)
     fun hasWord(word: String) = Regex("(?<![a-z0-9آ-ی])${Regex.escape(word)}(?![a-z0-9آ-ی])").containsMatchIn(value)
+    if ("موتور" in kind) {
+        val hasHonda = "هوندا" in value || hasWord("honda")
+        val isClick = "کلیک" in compact || "click" in compact
+        return when {
+            isClick && number("150") -> VehicleHeroModel.HONDA_CLICK150
+            ("ان مکس" in value || "انمکس" in compact || "nmax" in compact) && number("155") -> VehicleHeroModel.YAMAHA_NMAX155
+            Regex("(?:ns|اناس)200(?![0-9])").containsMatchIn(compact) -> VehicleHeroModel.BAJAJ_NS200
+            !isClick && (hasHonda || "cg" in compact || "سیجی" in compact) && number("125") &&
+                !listOf("اسکوتر", "scooter", "ویو", "wave", "cb", "سیبی", "وینگ", "wing").any { it in compact } -> VehicleHeroModel.HONDA_CG125
+            else -> null
+        }
+    }
+    if (listOf("وانت", "کامیون", "تریلر", "اتوبوس", "مینی", "ماشین آلات").any { Digits.normalizeForMatch(it) in kind }) return null
     val isPro = "پرو" in compact || "pro" in compact
     val isMax = "مکس" in compact || "max" in compact
     val is206 = (("پژو" in value || "peugeot" in value) && number("206") || value == "206")

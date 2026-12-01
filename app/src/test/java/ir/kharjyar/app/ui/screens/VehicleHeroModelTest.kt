@@ -70,4 +70,27 @@ class VehicleHeroModelTest {
   assertNull(vehicleHeroModel("جک J4", "موتورسیکلت"))
  }
 
+ @Test fun commonMotorcyclesMatchOnlyTheirOwnTypeAndModel() {
+  val cases = listOf(
+   VehicleHeroModel.HONDA_CG125 to listOf("هوندا ۱۲۵", "هندا ۱۲۵ مشکی", "Honda CG125", "سی جی ۱۲۵"),
+   VehicleHeroModel.BAJAJ_NS200 to listOf("باجاج پالس NS ۲۰۰", "Pulsar NS200", "ان اس ۲۰۰"),
+   VehicleHeroModel.YAMAHA_NMAX155 to listOf("یاماها ان مکس ۱۵۵", "Yamaha NMAX155"),
+   VehicleHeroModel.HONDA_CLICK150 to listOf("هوندا کلیک ۱۵۰", "Honda Click150i")
+  )
+  cases.forEach { (expected, names) -> names.forEach {
+   assertEquals(it, expected, vehicleHeroModel(it, "موتورسیکلت"))
+   assertNull(it, vehicleHeroModel(it, "خودرو سواری"))
+  } }
+  listOf("هوندا کلیک ۱۲۵", "هوندا ویو ۱۲۵", "Honda CB125", "پالس NS ۲۰۰۰", "NMAX 125", "موتور ناشناخته").forEach {
+   assertNull(it, vehicleHeroModel(it, "موتورسیکلت"))
+  }
+  assertNull(vehicleHeroModel("Honda CG125", "وانت"))
+ }
+ @Test fun genericCarOnlyUsedForPassengerCars() {
+  org.junit.Assert.assertTrue(useGenericCarHero("خودرو سواری"))
+  org.junit.Assert.assertTrue(useGenericCarHero("تاکسی"))
+  listOf("موتورسیکلت", "وانت", "کامیون", "اتوبوس", "سایر").forEach {
+   org.junit.Assert.assertFalse(it, useGenericCarHero(it))
+  }
+ }
 }
