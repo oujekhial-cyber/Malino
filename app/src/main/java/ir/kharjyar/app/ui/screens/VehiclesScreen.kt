@@ -116,7 +116,7 @@ private const val SERVICE_ENTRY=2
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){VehicleGraphic(vehicle.title,vehicle.vehicleType,accent,size=50.dp);Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(vehicle.title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Text("${vehicle.vehicleType} • مالک: $ownerName",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Surface(color=accent.copy(.14f),shape=RoundedCornerShape(50)){Text(if(fines.isEmpty())"عادی" else "${Digits.toPersian(fines.size.toString())} جریمه جدید",Modifier.padding(horizontal=10.dp,vertical=5.dp),color=accent,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.labelMedium)}}
    VehiclePlateBadge(vehicle.plate)
    if(totalFineRial>0)Text("جمع جرائم: ${Money.format(totalFineRial,settings.moneyUnit)}",color=Color(0xFFE14B55),fontWeight=FontWeight.Bold)
-   if(latest!=null){HorizontalDivider();Text("آخرین سرویس در کیلومتر ${Digits.toPersian(latest.currentKm.toString())}");Text("${latest.serviceType} بعدی: ${Digits.toPersian(latest.nextKm.toString())} کیلومتر"+(if(latest.nextDueAt!=Long.MAX_VALUE)" • ${PersianDate.fromMillis(latest.nextDueAt).format()}" else ""),color=accent)}else Text("سرویس تعویض روغن ثبت نشده است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   if(latest!=null){HorizontalDivider();Text("آخرین سرویس در کیلومتر ${Digits.toPersian(latest.currentKm.toString())}");Text("${latest.serviceType} بعدی: "+(if(latest.nextKm!=NO_SERVICE_MILEAGE) "${Digits.toPersian(latest.nextKm.toString())} کیلومتر" else "کیلومتر تعیین نشده")+(if(latest.nextDueAt!=Long.MAX_VALUE)" • ${PersianDate.fromMillis(latest.nextDueAt).format()}" else ""),color=accent)}else Text("سرویس تعویض روغن ثبت نشده است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
    Text("برای ویرایش به راست و برای حذف به چپ بکشید",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   }
  }
@@ -179,6 +179,8 @@ internal fun VehicleDetailContent(
     val accent = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
     var selectedMessage by remember { mutableStateOf<CivicMessageEntity?>(null) }
+    var expandedServiceType by rememberSaveable(vehicle.id) { mutableStateOf<String?>(null) }
+    val serviceGroups = remember(records.services) { vehicleServiceGroups(records.services) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(vehiclePageBackground()).testTag("vehicle-detail"),
@@ -218,9 +220,21 @@ internal fun VehicleDetailContent(
                 }
             }
             if (records.services.isEmpty()) item(key = "no-services") { EmptyDetailCard("هنوز سابقه سرویسی ثبت نشده است.") }
-            items(records.services, key = { "service-${it.id}" }) { service ->
-                SwipeActionRow(onEdit = { onEditService(service) }, onDelete = { onDeleteService(service) }) {
-                    VehicleServiceCard(service, accent)
+            serviceGroups.forEach { group ->
+                item(key = "service-summary-${group.serviceType}") {
+                    VehicleServiceSummary(group, accent, expandedServiceType == group.serviceType) {
+                        expandedServiceType = if (expandedServiceType == group.serviceType) null else group.serviceType
+                    }
+                }
+                if (expandedServiceType == group.serviceType) {
+                    item(key = "service-history-heading-${group.serviceType}") {
+                        Text("همه سوابق این سرویس؛ برای ویرایش یا حذف کارت را بکشید", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(group.history, key = { "service-${it.id}" }) { service ->
+                        SwipeActionRow(onEdit = { onEditService(service) }, onDelete = { onDeleteService(service) }) {
+                            VehicleServiceCard(service, accent)
+                        }
+                    }
                 }
             }
         }
@@ -449,6 +463,27 @@ private fun VehicleMessageCard(message: CivicMessageEntity, unit: ir.kharjyar.ap
 }
 
 @Composable
+private fun VehicleServiceSummary(group: VehicleServiceGroup, accent: Color, expanded: Boolean, onClick: () -> Unit) {
+    val latest = group.latest
+    Card(Modifier.fillMaxWidth().testTag("vehicle-service-summary-${latest.id}").clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, accent.copy(alpha = .28f)), elevation = CardDefaults.cardElevation(2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Build, null, tint = accent)
+                Spacer(Modifier.width(8.dp))
+                Text(group.serviceType, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = accent)
+            }
+            Text("آخرین تعویض: ${PersianDate.fromMillis(latest.servicedAt).format()} • کیلومتر ${Digits.toPersian(latest.currentKm.toString())}", style = MaterialTheme.typography.bodyMedium)
+            if (latest.nextKm != NO_SERVICE_MILEAGE) Text("تعویض بعدی در کیلومتر ${Digits.toPersian(latest.nextKm.toString())}", color = accent, style = MaterialTheme.typography.bodySmall)
+            if (latest.nextDueAt != Long.MAX_VALUE) Text("موعد بعدی: ${PersianDate.fromMillis(latest.nextDueAt).format()}", color = accent, style = MaterialTheme.typography.bodySmall)
+            Text(if (expanded) "بستن سوابق" else "نمایش ${Digits.toPersian(group.history.size.toString())} سابقه", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun VehicleServiceCard(service: VehicleOilServiceEntity, accent: Color) {
     Card(Modifier.fillMaxWidth().testTag("vehicle-service-${service.id}"), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -462,7 +497,7 @@ private fun VehicleServiceCard(service: VehicleOilServiceEntity, accent: Color) 
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VehicleInfoPill("کیلومتر ثبت", Digits.toPersian(service.currentKm.toString()), accent, Modifier.weight(1f))
-                VehicleInfoPill("سرویس بعدی", Digits.toPersian(service.nextKm.toString()), accent, Modifier.weight(1f))
+                VehicleInfoPill("سرویس بعدی", if (service.nextKm == NO_SERVICE_MILEAGE) "تعیین نشده" else Digits.toPersian(service.nextKm.toString()), accent, Modifier.weight(1f))
             }
             if (service.nextDueAt != Long.MAX_VALUE) Text("موعد پیشنهادی: ${PersianDate.fromMillis(service.nextDueAt).format()}", style = MaterialTheme.typography.bodySmall)
             if (service.oilType.isNotBlank()) Text("روغن مصرفی: ${service.oilType}", fontWeight = FontWeight.Medium)
@@ -539,7 +574,7 @@ private fun PlateNumberBox(value:String,placeholder:String,maxLength:Int,width:a
  val colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.Black,unfocusedTextColor=Color.Black,focusedContainerColor=Color.White,unfocusedContainerColor=Color.White,cursorColor=Color.Black,focusedBorderColor=Color(0xFF17458A),unfocusedBorderColor=Color(0xFF777777))
  Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text("پلاک موتورسیکلت",style=MaterialTheme.typography.labelLarge);CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){Card(shape=RoundedCornerShape(12.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFFF4F4F4))){Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){Box(Modifier.width(30.dp).height(112.dp).background(Color(0xFF17458A),RoundedCornerShape(6.dp)),contentAlignment=Alignment.Center){Text("IR",color=Color.White,fontWeight=FontWeight.Bold)};Column(Modifier.width(160.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(top,{emit(t=Digits.normalize(it).filter(Char::isDigit).take(3))},placeholder={Text("۱۲۳",color=Color.Gray)},singleLine=true,textStyle=LocalTextStyle.current.copy(color=Color.Black,textAlign=androidx.compose.ui.text.style.TextAlign.Center),colors=colors,modifier=Modifier.fillMaxWidth().height(52.dp));OutlinedTextField(bottom,{emit(b=Digits.normalize(it).filter(Char::isDigit).take(5))},placeholder={Text("۱۲۳۴۵",color=Color.Gray)},singleLine=true,textStyle=LocalTextStyle.current.copy(color=Color.Black,textAlign=androidx.compose.ui.text.style.TextAlign.Center),colors=colors,modifier=Modifier.fillMaxWidth().height(52.dp))}}}};Text("سه رقم در ردیف بالا و پنج رقم در ردیف پایین",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
 }
-@Composable private fun VehicleEntryPage(vm:AppViewModel,kind:Int,existing:VehicleEntity?=null,draft:AppViewModel.PendingFeatureCommand?=null,onDone:()->Unit,onCancel:()->Unit,serviceVehicleId:Long?=null,existingService:VehicleOilServiceEntity?=null){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val context=LocalContext.current;val scope=rememberCoroutineScope();var title by remember(existing?.id,draft){mutableStateOf(existing?.title?:draft?.let{it.title.ifBlank{it.details}}.orEmpty())};var plate by remember(existing?.id){mutableStateOf(existing?.plate?:"12س345ایران11")};var owner by remember(existing?.id){mutableStateOf(existing?.ownerId)};var ownerName by remember(existing?.id){mutableStateOf(existing?.ownerName.orEmpty())};var customOwner by remember(existing?.id){mutableStateOf(existing?.ownerName?.isNotBlank()==true)};var vehicleType by remember(existing?.id){mutableStateOf(existing?.vehicleType?:"خودرو سواری")};var plateKind by remember(existing?.id){mutableStateOf(existing?.plate?.let(::plateKindOf)?:PlateKind.PERSONAL)};var freeZone by remember(existing?.id){mutableStateOf(existing?.plate?.takeIf{it.startsWith("آزاد-")}?.substringAfter("آزاد-")?.substringBefore('|')?:"کیش")};var vehicleId by remember(serviceVehicleId,existingService?.id){mutableStateOf(existingService?.vehicleId?:serviceVehicleId?:vehicles.firstOrNull()?.id)};var currentKm by remember(existingService?.id){mutableStateOf(existingService?.currentKm?.toString().orEmpty())};var intervalKm by remember(existingService?.id){mutableStateOf(existingService?.let{(it.nextKm-it.currentKm).coerceAtLeast(0).toString()}?:"5000")};var oilType by remember(existingService?.id){mutableStateOf(existingService?.oilType.orEmpty())};var note by remember(existingService?.id){mutableStateOf(existingService?.note.orEmpty())};var due by remember(existingService?.id){mutableStateOf(existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE}?.let{PersianDate.fromMillis(it)}?:PersianDate.today().plusMonths(6))};var serviceType by remember(existingService?.id){mutableStateOf(existingService?.serviceType?:"تعویض روغن")};val partStates=remember(existingService?.id){mutableStateMapOf<String,String>().apply{existingService?.partsStatus.orEmpty().split("؛").forEach{part->val pos=part.indexOf(':');if(pos>0)put(part.substring(0,pos).trim(),part.substring(pos+1).trim())}}};val isVehicle=kind==VEHICLE_ENTRY;val accent=if(isVehicle)Color(0xFF1B8F52) else Color(0xFFD33B45);val vehicleTypes=listOf("خودرو سواری","تاکسی","موتورسیکلت","وانت","کامیون","تریلر","اتوبوس","مینی‌بوس","ماشین‌آلات","سایر");val isMotorcycle=vehicleType=="موتورسیکلت";val motorcycleDigits=Digits.normalize(plate).filter(Char::isDigit);val specialPayload=platePayload(plate);val canonicalPlate=when{isMotorcycle->motorcycleDigits.takeIf{it.length==8}?.let{"موتور${it.take(3)}/${it.drop(3)}"};plateKind==PlateKind.PERSONAL->ir.kharjyar.app.core.sms.IranianPlateMatcher.canonical(plate);plateKind==PlateKind.FREE_ZONE&&specialPayload.length==5->"آزاد-$freeZone|$specialPayload";specialPayload.length==7->plateKind.prefix+specialPayload;else->null}
+@Composable private fun VehicleEntryPage(vm:AppViewModel,kind:Int,existing:VehicleEntity?=null,draft:AppViewModel.PendingFeatureCommand?=null,onDone:()->Unit,onCancel:()->Unit,serviceVehicleId:Long?=null,existingService:VehicleOilServiceEntity?=null){val dao=vm.repo.db.civicDao();val vehicles by dao.observeVehicles().collectAsState(initial=emptyList());val people by dao.observePeople().collectAsState(initial=emptyList());val context=LocalContext.current;val scope=rememberCoroutineScope();var title by remember(existing?.id,draft){mutableStateOf(existing?.title?:draft?.let{it.title.ifBlank{it.details}}.orEmpty())};var plate by remember(existing?.id){mutableStateOf(existing?.plate?:"12س345ایران11")};var owner by remember(existing?.id){mutableStateOf(existing?.ownerId)};var ownerName by remember(existing?.id){mutableStateOf(existing?.ownerName.orEmpty())};var customOwner by remember(existing?.id){mutableStateOf(existing?.ownerName?.isNotBlank()==true)};var vehicleType by remember(existing?.id){mutableStateOf(existing?.vehicleType?:"خودرو سواری")};var plateKind by remember(existing?.id){mutableStateOf(existing?.plate?.let(::plateKindOf)?:PlateKind.PERSONAL)};var freeZone by remember(existing?.id){mutableStateOf(existing?.plate?.takeIf{it.startsWith("آزاد-")}?.substringAfter("آزاد-")?.substringBefore('|')?:"کیش")};var vehicleId by remember(serviceVehicleId,existingService?.id){mutableStateOf(existingService?.vehicleId?:serviceVehicleId?:vehicles.firstOrNull()?.id)};var currentKm by remember(existingService?.id){mutableStateOf(existingService?.currentKm?.toString().orEmpty())};var intervalKm by remember(existingService?.id){mutableStateOf(existingService?.takeIf{it.nextKm!=NO_SERVICE_MILEAGE}?.let{(it.nextKm.toLong()-it.currentKm.toLong()).coerceAtLeast(0).toString()}.orEmpty())};var oilType by remember(existingService?.id){mutableStateOf(existingService?.oilType.orEmpty())};var note by remember(existingService?.id){mutableStateOf(existingService?.note.orEmpty())};var due by remember(existingService?.id){mutableStateOf(existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE}?.let{PersianDate.fromMillis(it)}?:PersianDate.today().plusMonths(6))};var hasDueDate by remember(existingService?.id){mutableStateOf(existingService?.nextDueAt?.let{it!=Long.MAX_VALUE}?:false)};var serviceDate by remember(existingService?.id){mutableStateOf(existingService?.servicedAt?.let{PersianDate.fromMillis(it)}?:PersianDate.today())};var serviceType by remember(existingService?.id){mutableStateOf(existingService?.serviceType?:"تعویض روغن")};val partStates=remember(existingService?.id){mutableStateMapOf<String,String>().apply{existingService?.partsStatus.orEmpty().split("؛").forEach{part->val pos=part.indexOf(':');if(pos>0)put(part.substring(0,pos).trim(),part.substring(pos+1).trim())}}};val isVehicle=kind==VEHICLE_ENTRY;val accent=if(isVehicle)Color(0xFF1B8F52) else Color(0xFFD33B45);val vehicleTypes=listOf("خودرو سواری","تاکسی","موتورسیکلت","وانت","کامیون","تریلر","اتوبوس","مینی‌بوس","ماشین‌آلات","سایر");val isMotorcycle=vehicleType=="موتورسیکلت";val motorcycleDigits=Digits.normalize(plate).filter(Char::isDigit);val specialPayload=platePayload(plate);val canonicalPlate=when{isMotorcycle->motorcycleDigits.takeIf{it.length==8}?.let{"موتور${it.take(3)}/${it.drop(3)}"};plateKind==PlateKind.PERSONAL->ir.kharjyar.app.core.sms.IranianPlateMatcher.canonical(plate);plateKind==PlateKind.FREE_ZONE&&specialPayload.length==5->"آزاد-$freeZone|$specialPayload";specialPayload.length==7->plateKind.prefix+specialPayload;else->null}
  LaunchedEffect(vehicles, serviceVehicleId) { if (vehicleId == null && !isVehicle) vehicleId = serviceVehicleId?.takeIf { id -> vehicles.any { it.id == id } } ?: vehicles.firstOrNull()?.id }
  Column(Modifier.fillMaxSize().background(vehiclePageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){TextButton(onCancel){ManagementBackIcon();Text("بازگشت به فهرست")};VehicleSectionHero(if(isVehicle&&existing!=null)"ویرایش وسیله نقلیه" else if(isVehicle)"ثبت وسیله نقلیه و پلاک" else if(existingService!=null)"ویرایش سرویس" else "ثبت سرویس و تعویض روغن",if(isVehicle)"مشخصات وسیله، مالک و قالب پلاک" else "کیلومتر، قطعات و موعد سرویس بعدی",if(isVehicle)Icons.Filled.DirectionsCar else Icons.Filled.Build,listOf((if(isVehicle)"نوع وسیله" else "کیلومتر فعلی") to (if(isVehicle)vehicleType else currentKm.ifBlank{"—"}), (if(isVehicle)"نوع پلاک" else "سرویس") to (if(isVehicle)plateKind.label else serviceType)));if(isVehicle){
  Text("نوع وسیله نقلیه",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){vehicleTypes.forEach{type->FilterChip(vehicleType==type,{if(vehicleType!=type){vehicleType=type;plate="";plateKind=when(type){"تاکسی"->PlateKind.TAXI;"کامیون","تریلر","اتوبوس","مینی‌بوس"->PlateKind.PUBLIC;"ماشین‌آلات"->PlateKind.AGRICULTURAL;else->PlateKind.PERSONAL}}},{Text(type)})}}
@@ -551,28 +586,38 @@ private fun PlateNumberBox(value:String,placeholder:String,maxLength:Int,width:a
  if(customOwner)OutlinedTextField(ownerName,{ownerName=it},label={Text("نام مالک (همسر، فرزند یا شخص دیگر)")},singleLine=true,modifier=Modifier.fillMaxWidth())
 }else{
  val serviceVehicle = vehicles.firstOrNull { it.id == vehicleId }
+ val unchangedLegacyDates = existingService != null && existingService.nextDueAt != Long.MAX_VALUE &&
+  PersianDate.fromMillis(existingService.servicedAt) == serviceDate && PersianDate.fromMillis(existingService.nextDueAt) == due
  ComboBox("انتخاب وسیله نقلیه",vehicles.map{it.id},vehicleId?:vehicles.firstOrNull()?.id,{ id ->
   vehicleId = id
   val selected = vehicles.firstOrNull { it.id == id }
   val editingOriginal = existingService?.vehicleId == id && existingService.serviceType == serviceType
   if (selected != null) {
    val nextType = serviceTypeForVehicle(selected.vehicleType, serviceType, editingOriginal)
-   if (nextType != serviceType) { serviceType = nextType; intervalKm = "5000" }
+   if (nextType != serviceType) serviceType = nextType
   }
  },labelOf={id->vehicles.firstOrNull{it.id==id}?.let{"${it.title} • ${Digits.toPersian(it.plate)}"}?:"انتخاب کنید"})
- Text("نوع سرویس",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
  if (serviceVehicle != null) {
   val allowedTypes = serviceTypesFor(serviceVehicle.vehicleType)
   val legacyType = existingService?.vehicleId == serviceVehicle.id && serviceType == existingService.serviceType && serviceType !in allowedTypes
-  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-   (allowedTypes + if (legacyType) listOf(serviceType) else emptyList()).forEach { option ->
-    FilterChip(serviceType==option,{if(serviceType!=option){serviceType=option;intervalKm=if(option==TIMING_BELT_SERVICE)"60000" else "5000"}},
-     {Text(if(option==TIMING_BELT_SERVICE)"تسمه تایم" else option)})
-   }
-  }
+  ComboBox("نوع سرویس یا قطعه", allowedTypes + if (legacyType) listOf(serviceType) else emptyList(), serviceType, { serviceType = it })
   if (legacyType) Text("این سرویس از سابقه قبلی حفظ شده است.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  Text("فقط موارد موجود در وسیله خود را انتخاب کنید؛ نوع قطعه و فاصله تعویض را از دفترچه همان مدل بررسی کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
  }
- OutlinedTextField(currentKm,{currentKm=Digits.normalize(it).filter(Char::isDigit)},label={Text("کیلومتر فعلی")},modifier=Modifier.fillMaxWidth());OutlinedTextField(intervalKm,{intervalKm=Digits.normalize(it).filter(Char::isDigit)},label={Text(if(serviceType=="تعویض تسمه تایم")"تعویض بعدی پس از چند کیلومتر" else "فاصله تعویض بعدی (کیلومتر)")},modifier=Modifier.fillMaxWidth())
+ Text("تاریخ انجام سرویس", style=MaterialTheme.typography.titleSmall)
+ PersianDateField(serviceDate,{serviceDate=it})
+ OutlinedTextField(currentKm,{currentKm=Digits.normalize(it).filter(Char::isDigit)},label={Text("کیلومتر هنگام سرویس")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+ OutlinedTextField(intervalKm,{intervalKm=Digits.normalize(it).filter(Char::isDigit)},label={Text("فاصله تعویض بعدی به کیلومتر (اختیاری)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+ if (currentKm.isNotBlank() && nextServiceMileage(currentKm, intervalKm, existingService != null) == null) Text("کیلومتر یا فاصله واردشده معتبر نیست.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+  Checkbox(checked=hasDueDate,onCheckedChange={hasDueDate=it})
+  Text("تعیین تاریخ تعویض بعدی و فعال‌سازی یادآور")
+ }
+ if (hasDueDate) {
+  PersianDateField(due,{due=it})
+  if (due < serviceDate && !unchangedLegacyDates) Text("تاریخ تعویض بعدی نباید پیش از تاریخ سرویس باشد.",color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+ }
+ Text("موعد کیلومتری فقط نمایش داده می‌شود و پایش خودکار کیلومتر ندارد؛ هر سابقه با تاریخ انتخاب‌شده یادآور مستقل دارد. یادآورهای قدیمی را در ویرایش همان سابقه یا بخش یادآورها مدیریت کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
  if(serviceType=="تعویض روغن"){
   OutlinedTextField(oilType,{oilType=it},label={Text("نوع یا برند روغن")},modifier=Modifier.fillMaxWidth())
   Text("وضعیت قطعات مصرفی",style=MaterialTheme.typography.titleMedium)
@@ -585,11 +630,8 @@ private fun PlateNumberBox(value:String,placeholder:String,maxLength:Int,width:a
    val state=partStates[part].orEmpty()
    Card(Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){Text(part,Modifier.weight(1f));FilterChip(state=="بررسی شد",{partStates[part]=if(state=="بررسی شد")"" else "بررسی شد"},{Text("بررسی شد")});Spacer(Modifier.width(5.dp));FilterChip(state=="تعویض شد",{partStates[part]=if(state=="تعویض شد")"" else "تعویض شد"},{Text("تعویض شد")})}}
   }
-  Text("موعد زمانی پیشنهادی");PersianDateField(due,{due=it})
-  Text(if (serviceVehicle != null && isMotorcycleService(serviceVehicle.vehicleType)) "عدد اولیه ۵٬۰۰۰ کیلومتر برای همه موتورسیکلت‌ها مناسب نیست؛ فاصله کیلومتری و زمانی را طبق دفترچه و شرایط استفاده تنظیم کنید." else "پیشنهاد: سرویس روغن را بر اساس هرکدام که زودتر فرا برسد—کیلومتر تعیین‌شده یا حدود ۶ ماه—انجام دهید؛ برای استفاده سنگین می‌توانید ۳ ماه را انتخاب کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
- }else{
-  Text(if (serviceVehicle != null && isMotorcycleService(serviceVehicle.vehicleType)) "این سرویس قدیمی حفظ شده است؛ برای نیاز و فاصله سرویس به دفترچه موتورسیکلت مراجعه کنید." else "تسمه تایم معمولاً هر ۶۰٬۰۰۰ کیلومتر تعویض می‌شود. یادآوری این سرویس کیلومتری است و تاریخ اجباری ندارد.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
  }
+ Text("فاصله تعویض در هر مدل متفاوت است؛ هرکدام که زودتر فرا برسد (زمان یا کیلومتر)، مطابق دفترچه وسیله اقدام کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
  OutlinedTextField(note,{note=it},label={Text("توضیحات")},modifier=Modifier.fillMaxWidth())
-};Button({scope.launch{if(isVehicle){val value=VehicleEntity(id=existing?.id?:0,ownerId=if(customOwner)null else owner,title=normalizeVehicleTitle(title),plate=canonicalPlate?:return@launch,vehicleType=vehicleType,ownerName=if(customOwner)ownerName.trim()else "");if(existing==null)dao.insertVehicle(value)else dao.updateVehicle(value)}else{val selected=vehicles.firstOrNull{it.id==vehicleId}?:return@launch;val nowKm=currentKm.toIntOrNull()?:0;val defaultInterval=if(serviceType=="تعویض تسمه تایم")60000 else 5000;val nextKm=nowKm+(intervalKm.toIntOrNull()?:defaultInterval);val hasDate=serviceType=="تعویض روغن"||(serviceType!="تعویض تسمه تایم"&&existingService?.nextDueAt?.let{it!=Long.MAX_VALUE}==true);val at=if(hasDate){val oldAt=existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE};if(oldAt!=null&&PersianDate.fromMillis(oldAt)==due)oldAt else due.startOfDayMillis()+9*60*60*1000L}else Long.MAX_VALUE;val statuses=servicePartsForSave(partStates, existingService?.partsStatus.orEmpty(), servicePartsFor(selected.vehicleType));val row=VehicleOilServiceEntity(id=existingService?.id?:0,vehicleId=selected.id,servicedAt=existingService?.servicedAt?:System.currentTimeMillis(),currentKm=nowKm,nextKm=nextKm,nextDueAt=at,oilType=oilType.trim(),note=note.trim(),reminderId=existingService?.reminderId,serviceType=serviceType,partsStatus=statuses);saveVehicleService(vm.repo.db,context,selected,row,existingService)};showSavedMessage(context,"اطلاعات وسیله نقلیه");onDone()}},enabled=if(isVehicle)title.isNotBlank()&&canonicalPlate!=null&&(!customOwner||ownerName.isNotBlank()) else vehicles.any{it.id==vehicleId}&&currentKm.isNotBlank(),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.5.dp,accent)){Text(if(isVehicle&&existing!=null || !isVehicle&&existingService!=null)"ذخیره تغییرات" else if(isVehicle)"ثبت وسیله نقلیه" else "ثبت سرویس و فعال‌سازی یادآور")}}
+};Button({scope.launch{if(isVehicle){val value=VehicleEntity(id=existing?.id?:0,ownerId=if(customOwner)null else owner,title=normalizeVehicleTitle(title),plate=canonicalPlate?:return@launch,vehicleType=vehicleType,ownerName=if(customOwner)ownerName.trim()else "");if(existing==null)dao.insertVehicle(value)else dao.updateVehicle(value)}else{val selected=vehicles.firstOrNull{it.id==vehicleId}?:return@launch;val nowKm=currentKm.toIntOrNull()?:return@launch;val nextKm=nextServiceMileage(currentKm,intervalKm,existingService!=null)?:return@launch;val oldServicedAt=existingService?.servicedAt;val servicedAt=if(oldServicedAt!=null&&PersianDate.fromMillis(oldServicedAt)==serviceDate)oldServicedAt else if(serviceDate==PersianDate.today())System.currentTimeMillis() else serviceDate.startOfDayMillis()+9*60*60*1000L;val at=if(hasDueDate){val oldAt=existingService?.nextDueAt?.takeIf{it!=Long.MAX_VALUE};if(oldAt!=null&&PersianDate.fromMillis(oldAt)==due)oldAt else due.startOfDayMillis()+9*60*60*1000L}else Long.MAX_VALUE;val statuses=servicePartsForSave(partStates, existingService?.partsStatus.orEmpty(), servicePartsFor(selected.vehicleType));val row=VehicleOilServiceEntity(id=existingService?.id?:0,vehicleId=selected.id,servicedAt=servicedAt,currentKm=nowKm,nextKm=nextKm,nextDueAt=at,oilType=oilType.trim(),note=note.trim(),reminderId=existingService?.reminderId,serviceType=serviceType,partsStatus=statuses);saveVehicleService(vm.repo.db,context,selected,row,existingService)};showSavedMessage(context,"اطلاعات وسیله نقلیه");onDone()}},enabled=if(isVehicle)title.isNotBlank()&&canonicalPlate!=null&&(!customOwner||ownerName.isNotBlank()) else vehicles.any{it.id==vehicleId}&&nextServiceMileage(currentKm,intervalKm,existingService!=null)!=null&&(!hasDueDate||due>=serviceDate||(existingService!=null&&existingService.nextDueAt!=Long.MAX_VALUE&&PersianDate.fromMillis(existingService.servicedAt)==serviceDate&&PersianDate.fromMillis(existingService.nextDueAt)==due)),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.5.dp,accent)){Text(if(isVehicle&&existing!=null || !isVehicle&&existingService!=null)"ذخیره تغییرات" else if(isVehicle)"ثبت وسیله نقلیه" else if(hasDueDate)"ثبت سرویس و فعال‌سازی یادآور" else "ثبت سرویس")}}
 }

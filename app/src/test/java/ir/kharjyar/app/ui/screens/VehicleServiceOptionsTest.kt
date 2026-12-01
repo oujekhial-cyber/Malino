@@ -10,7 +10,12 @@ class VehicleServiceOptionsTest {
         val motorcycle = servicePartsFor("موتورسیکلت")
         listOf("فیلتر اتاق", "روغن هیدرولیک", "روغن گیربکس", "صافی بنزین").forEach { assertFalse(it, it in motorcycle) }
         listOf("فیلتر روغن", "فیلتر هوا", "شمع", "زنجیر چرخ").forEach { assertTrue(it, it in motorcycle) }
-        assertEquals(listOf(OIL_SERVICE), serviceTypesFor("موتورسیکلت"))
+        val motorServices = serviceTypesFor("موتورسیکلت")
+        assertTrue(OIL_SERVICE in motorServices)
+        assertTrue("تعویض زنجیر و دنده" in motorServices)
+        assertTrue("تعویض تسمه انتقال اسکوتر" in motorServices)
+        assertFalse(TIMING_BELT_SERVICE in motorServices)
+        assertFalse("تعویض فیلتر اتاق" in motorServices)
         assertTrue("فیلتر اتاق" in servicePartsFor("خودرو سواری"))
         assertTrue(TIMING_BELT_SERVICE in serviceTypesFor("تاکسی"))
     }
@@ -19,6 +24,17 @@ class VehicleServiceOptionsTest {
         assertEquals(OIL_SERVICE, serviceTypeForVehicle("موتورسیکلت", TIMING_BELT_SERVICE, false))
         assertEquals(TIMING_BELT_SERVICE, serviceTypeForVehicle("موتورسیکلت", TIMING_BELT_SERVICE, true))
         assertEquals(TIMING_BELT_SERVICE, serviceTypeForVehicle("خودرو سواری", TIMING_BELT_SERVICE, false))
+    }
+
+    @Test fun optionalMileageIsSafeAndHasNoInventedDeadline() {
+        assertEquals(NO_SERVICE_MILEAGE, nextServiceMileage("10000", ""))
+        assertEquals(15000, nextServiceMileage("10000", "5000"))
+        assertEquals(null, nextServiceMileage("10000", "0"))
+        assertEquals(10000, nextServiceMileage("10000", "0", allowZero = true))
+        assertEquals(null, nextServiceMileage("2147483640", "50"))
+        assertEquals(null, nextServiceMileage("100", Long.MAX_VALUE.toString()))
+        assertEquals(null, nextServiceMileage("99999999999999", "100"))
+        assertEquals(null, nextServiceMileage("", "100"))
     }
 
     @Test fun saveKeepsHiddenHistoricalPartsButNotNewSelectionsFromOtherVehicleTypes() {

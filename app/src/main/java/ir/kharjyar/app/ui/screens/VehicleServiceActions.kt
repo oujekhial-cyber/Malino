@@ -17,7 +17,7 @@ internal suspend fun saveVehicleService(db: KharjYarDatabase, context: Context, 
         val hasDate = service.nextDueAt != Long.MAX_VALUE
         val currentReminder = oldReminderId?.let { reminders.get(it) }
         val reminderId = if (hasDate) {
-            val note = "پلاک ${vehicle.plate} — موعد کیلومتر ${Digits.toPersian(service.nextKm.toString())}"
+            val note = "پلاک ${vehicle.plate}" + if (service.nextKm == NO_SERVICE_MILEAGE) "" else " — موعد کیلومتر ${Digits.toPersian(service.nextKm.toString())}"
             if (currentReminder != null) {
                 val dateChanged = currentReminder.nextAt != service.nextDueAt
                 reminders.update(currentReminder.copy(title = "${service.serviceType} ${vehicle.title}", category = "سرویس خودرو", note = note,

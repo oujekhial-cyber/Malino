@@ -49,6 +49,22 @@ class VehicleServiceActionsTest {
         assertTrue(db.civicDao().allOilServicesOnce().isEmpty())
     }
 
+    @Test fun dateOnlyCreatesReminderWithoutFakeMileageAndMileageOnlyDoesNot() = runBlocking {
+        val vehicle = VehicleEntity(id = 1, title = "موتور", plate = "موتور123/12345", vehicleType = "موتورسیکلت")
+        val dated = VehicleOilServiceEntity(vehicleId = 1, servicedAt = 1, currentKm = 100, nextKm = NO_SERVICE_MILEAGE,
+            nextDueAt = System.currentTimeMillis() + 86_400_000, serviceType = "تعویض شمع")
+        saveVehicleService(db, context, vehicle, dated, null)
+        val saved = db.civicDao().allOilServicesOnce().single()
+        val reminder = db.reminderDao().get(saved.reminderId!!)!!
+        assertFalse(reminder.note.contains(NO_SERVICE_MILEAGE.toString()))
+        assertFalse(reminder.note.contains("موعد کیلومتر"))
+        saveVehicleService(db, context, vehicle, saved.copy(nextKm = 5000, nextDueAt = Long.MAX_VALUE), saved)
+        val mileageOnly = db.civicDao().allOilServicesOnce().single()
+        assertNull(mileageOnly.reminderId)
+        assertNull(db.reminderDao().get(reminder.id))
+        assertEquals(5000, mileageOnly.nextKm)
+    }
+
     @Test fun deletingServiceAlsoDeletesReminder() = runBlocking {
         val vehicle = VehicleEntity(id = 1, title = "خودرو", plate = "86س673ایران73")
         val service = VehicleOilServiceEntity(vehicleId = 1, servicedAt = 1, currentKm = 10, nextKm = 100,

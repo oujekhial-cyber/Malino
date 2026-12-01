@@ -57,6 +57,8 @@ class VehicleDetailTabsTest {
         compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-tab-services"))
         compose.onNodeWithTag("vehicle-tab-services").performClick().assertIsSelected()
         compose.onNodeWithTag("vehicle-message-1").assertDoesNotExist()
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-summary-2"))
+        compose.onNodeWithTag("vehicle-service-summary-2").performClick()
         compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-2"))
         compose.onNodeWithText("یادداشت سرویس").assertExists()
         compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-heading"))
@@ -100,11 +102,36 @@ class VehicleDetailTabsTest {
                     onEditService = { edit = it.id }, onDeleteService = { delete = it.id }, onMarkRead = {})
             }
         }
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-summary-2"))
+        compose.onNodeWithTag("vehicle-service-summary-2").performClick()
         compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-2"))
         compose.onNodeWithTag("vehicle-service-2").performTouchInput { swipeRight(durationMillis = 700) }
         compose.runOnIdle { assertEquals(2L, edit) }
         compose.onNodeWithTag("vehicle-service-2").performTouchInput { swipeLeft(durationMillis = 700) }
         compose.runOnIdle { assertEquals(2L, delete) }
+    }
+
+    @Test fun serviceSummaryExpandsOnlyItsOwnHistory() {
+        val vehicle = VehicleEntity(id = 1, title = "خودرو", plate = "86س673ایران73")
+        fun service(id: Long, type: String, timestamp: Long) = VehicleOilServiceEntity(id = id, vehicleId = 1,
+            servicedAt = timestamp, currentKm = 100, nextKm = 200, nextDueAt = Long.MAX_VALUE, serviceType = type)
+        val records = vehicleDetailRecords(vehicle, listOf(service(1, OIL_SERVICE, 100), service(2, OIL_SERVICE, 200),
+            service(3, TIMING_BELT_SERVICE, 150)), emptyList())
+        compose.setContent {
+            MaterialTheme { VehicleDetailContent(vehicle, "خودم", records, MoneyUnit.RIAL, 1, {}, {}, {}, onMarkRead = {}) }
+        }
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-summary-2"))
+        compose.onNodeWithTag("vehicle-service-1").assertDoesNotExist()
+        compose.onNodeWithTag("vehicle-service-summary-2").performClick()
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-1"))
+        compose.onNodeWithTag("vehicle-service-1").assertExists()
+        compose.onNodeWithTag("vehicle-service-2").assertExists()
+        compose.onNodeWithTag("vehicle-service-3").assertDoesNotExist()
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-summary-3"))
+        compose.onNodeWithTag("vehicle-service-summary-3").performClick()
+        compose.onNodeWithTag("vehicle-detail").performScrollToNode(hasTestTag("vehicle-service-3"))
+        compose.onNodeWithTag("vehicle-service-3").assertExists()
+        compose.onNodeWithTag("vehicle-service-1").assertDoesNotExist()
     }
 
     @Test fun fineCardShowsParsedFieldsAndOpensFullMessage() {

@@ -7,6 +7,16 @@ import ir.kharjyar.app.data.db.CivicMessageKind
 import ir.kharjyar.app.data.db.VehicleEntity
 import ir.kharjyar.app.data.db.VehicleOilServiceEntity
 
+internal data class VehicleServiceGroup(val serviceType: String, val history: List<VehicleOilServiceEntity>) {
+    val latest: VehicleOilServiceEntity get() = history.first()
+}
+
+/** Group actual recorded services, not inferred replacements from oil checklists. */
+internal fun vehicleServiceGroups(services: List<VehicleOilServiceEntity>): List<VehicleServiceGroup> =
+    services.groupBy { it.serviceType }.map { (type, entries) ->
+        VehicleServiceGroup(type, entries.sortedWith(compareByDescending<VehicleOilServiceEntity> { it.servicedAt }.thenByDescending { it.id }))
+    }.sortedWith(compareByDescending<VehicleServiceGroup> { it.latest.servicedAt }.thenByDescending { it.latest.id })
+
 internal data class VehicleDetailRecords(
     val messages: List<CivicMessageEntity>,
     val services: List<VehicleOilServiceEntity>,
