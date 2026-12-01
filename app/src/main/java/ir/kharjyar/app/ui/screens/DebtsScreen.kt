@@ -16,11 +16,12 @@ import ir.kharjyar.app.ui.components.ThemedFloatingActionButton
 import ir.kharjyar.app.ui.components.ModernChoiceDialog
 import ir.kharjyar.app.ui.components.ModernChoiceOption
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.TrendingDown
 import ir.kharjyar.app.ui.components.ModernSummaryHero
+import ir.kharjyar.app.ui.components.ManagementBackIcon
+import ir.kharjyar.app.ui.components.managementPageBackground
 import ir.kharjyar.app.ui.components.SummaryMetric
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -103,7 +104,7 @@ fun DebtsScreen(vm: AppViewModel, initialDebtId:Long?=null) {
 
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+            Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ModernSummaryHero("طلب‌ها و بدهی‌ها","نمای کلی مانده حساب اشخاص",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("مجموع طلب",Money.format(totalReceivable,settings.moneyUnit),Color(0xFF1B9A61),Icons.Filled.TrendingUp),SummaryMetric("مجموع بدهی",Money.format(totalPayable,settings.moneyUnit),Color(0xFFE24B57),Icons.Filled.TrendingDown)),Icons.Filled.AccountBalanceWallet)
@@ -372,8 +373,8 @@ private fun PersonDebtDetail(vm: AppViewModel, person: DebtPersonEntity, debts: 
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onBack) { Icon(Icons.Filled.ArrowBack, null); Text("بازگشت به فهرست افراد") }
+    Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onBack) { ManagementBackIcon(); Text("بازگشت به فهرست افراد") }
         ModernSummaryHero(
             person.name,
             "دفتر مالی و سابقه بازپرداخت‌های این شخص",
@@ -523,8 +524,8 @@ private fun DebtEntryPage(vm: AppViewModel, kind: Int, people: List<DebtPersonEn
     var registerAccountTransaction by remember(draft) { mutableStateOf(draft!=null) }
     var accountId by remember(draft) { mutableStateOf(activeAccounts.firstOrNull{a->draft?.accountHint?.let{h->h.contains(a.title)||h.contains(a.bankName)}==true}?.id) }
     val receivable = kind == DebtKind.RECEIVABLE
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onCancel) { Icon(Icons.Filled.ArrowBack, null); Text("بازگشت به فهرست") }
+    Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onCancel) { ManagementBackIcon(); Text("بازگشت به فهرست") }
         ModernSummaryHero(if(receivable)"ثبت طلب" else "ثبت بدهی","مشخصات شخص، مبلغ و سررسید",if(receivable)Color(0xFF1B8F52) else Color(0xFFD33B45),listOf(SummaryMetric("مبلغ",Money.inputToRial(amount,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",if(receivable)Color(0xFF1B8F52) else Color(0xFFD33B45),if(receivable)Icons.Filled.CallReceived else Icons.Filled.CallMade),SummaryMetric("سررسید",due.format(),MaterialTheme.colorScheme.primary,Icons.Filled.EventAvailable)),Icons.Filled.AccountBalanceWallet)
         OutlinedTextField(person, { person = it }, label = { Text("نام شخص") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(title, { title = it }, label = { Text("عنوان یا توضیح") }, modifier = Modifier.fillMaxWidth())

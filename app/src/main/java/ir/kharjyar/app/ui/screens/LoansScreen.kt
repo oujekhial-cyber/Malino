@@ -15,11 +15,12 @@ import androidx.compose.material.icons.filled.*
 import ir.kharjyar.app.ui.components.ModernChoiceDialog
 import ir.kharjyar.app.ui.components.ModernChoiceOption
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.CreditCard
 import ir.kharjyar.app.ui.components.ModernSummaryHero
+import ir.kharjyar.app.ui.components.ManagementBackIcon
+import ir.kharjyar.app.ui.components.managementPageBackground
 import ir.kharjyar.app.ui.components.SummaryMetric
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,7 +103,7 @@ fun LoansScreen(vm:AppViewModel,initialLoanId:Long?=null,initialInstallmentId:Lo
  val lentRemaining=loans.filter{it.kind==LoanKind.LENT}.sumOf{unpaidByLoan[it.id]?:0L};val borrowedRemaining=loans.filter{it.kind==LoanKind.BORROWED}.sumOf{unpaidByLoan[it.id]?:0L}
  Box(Modifier.fillMaxSize()) {
   Column(
-   Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+   Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState())
     .padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),
    verticalArrangement=Arrangement.spacedBy(10.dp)
   ) {
@@ -317,10 +318,10 @@ private fun LoanDetailsPage(vm:AppViewModel,loan:LoanEntity,installments:List<Lo
  val lent=loan.kind==LoanKind.LENT
  val accent=if(lent) Color(0xFF20A565) else Color(0xFFE14B55)
  Column(
-  Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+  Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),
   verticalArrangement=Arrangement.spacedBy(12.dp)
  ) {
-  TextButton(onBack) { Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به فهرست وام‌ها") }
+  TextButton(onBack) { ManagementBackIcon();Text("بازگشت به فهرست وام‌ها") }
   ModernSummaryHero(loan.title,if(lent)"وام پرداختی به ${loan.party}" else "وام دریافتی از ${loan.party}",accent,listOf(SummaryMetric("پرداخت‌شده",Money.format(paidAmount,settings.moneyUnit),Color(0xFF159B73),Icons.Filled.CheckCircle),SummaryMetric("مانده",Money.format(remaining,settings.moneyUnit),accent,Icons.Filled.Payments)),if(lent)Icons.Filled.NorthEast else Icons.Filled.SouthWest)
   Card(
    colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface.copy(alpha=1f)),
@@ -475,8 +476,8 @@ private fun LoanEntryPage(vm:AppViewModel,kind:Int,draft:AppViewModel.PendingObl
  val months=count.toIntOrNull()
  val rate=annualRate.toDoubleOrNull()?:0.0
  val plan=runCatching{if(principalRial!=null&&months!=null)calculateLoanPlan(principalRial,rate,months)else null}.getOrNull()
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-  TextButton(onCancel) { Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به فهرست") }
+ Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  TextButton(onCancel) { ManagementBackIcon();Text("بازگشت به فهرست") }
   ModernSummaryHero(if(lent)"ثبت وام پرداختی" else "ثبت وام دریافتی","مشخصات و برنامه اقساط",accent,listOf(SummaryMetric("اصل مبلغ",Money.inputToRial(principal,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",accent,Icons.Filled.Payments),SummaryMetric("تعداد اقساط",Digits.toPersian(count.ifBlank{"—"}),MaterialTheme.colorScheme.primary,Icons.Filled.CalendarMonth)),Icons.Filled.Savings)
   OutlinedTextField(title,{title=it},label={Text("عنوان وام")},modifier=Modifier.fillMaxWidth())
   OutlinedTextField(party,{party=it},label={Text(if(lent)"نام وام‌گیرنده" else "بانک یا وام‌دهنده")},modifier=Modifier.fillMaxWidth())

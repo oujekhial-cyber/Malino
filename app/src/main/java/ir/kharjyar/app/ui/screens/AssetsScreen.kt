@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.ViewInAr
@@ -46,6 +45,8 @@ import ir.kharjyar.app.ui.components.ComboBox
 import ir.kharjyar.app.ui.components.PersianDateField
 import ir.kharjyar.app.ui.components.SwipeActionRow
 import ir.kharjyar.app.ui.components.ModernSummaryHero
+import ir.kharjyar.app.ui.components.ManagementBackIcon
+import ir.kharjyar.app.ui.components.managementPageBackground
 import ir.kharjyar.app.ui.components.SummaryMetric
 import kotlinx.coroutines.launch
 
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
  val allActive=assets.filter{it.active}
  if(selectedKind==null){AssetCategoryLanding(allActive,settings.moneyUnit,onSelect={selectedKind=it},onAdd={adding=true});return}
  val active=allActive.filter{it.kind==selectedKind};val totalBuy=active.sumOf{it.purchasePriceRial};val totalNow=active.sumOf{it.currentValueRial};val profit=totalNow-totalBuy
- Box(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){TextButton({selectedKind=null}){Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به انواع دارایی")};ModernSummaryHero(assetKindTitle(selectedKind!!),"ارزش و بازده این گروه",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("ارزش روز",Money.format(totalNow,settings.moneyUnit),MaterialTheme.colorScheme.primary,Icons.Filled.ShowChart),SummaryMetric(if(profit>=0)"سود کل" else "زیان کل",Money.format(kotlin.math.abs(profit),settings.moneyUnit),if(profit>=0)Color(0xFF20A565) else Color(0xFFE14B55),Icons.Filled.TrendingUp),SummaryMetric("سرمایه اولیه",Money.format(totalBuy,settings.moneyUnit),MaterialTheme.colorScheme.tertiary,Icons.Filled.Inventory2)),Icons.Filled.AutoAwesomeMosaic)
+ Box(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){TextButton({selectedKind=null}){ManagementBackIcon();Text("بازگشت به انواع دارایی")};ModernSummaryHero(assetKindTitle(selectedKind!!),"ارزش و بازده این گروه",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("ارزش روز",Money.format(totalNow,settings.moneyUnit),MaterialTheme.colorScheme.primary,Icons.Filled.ShowChart),SummaryMetric(if(profit>=0)"سود کل" else "زیان کل",Money.format(kotlin.math.abs(profit),settings.moneyUnit),if(profit>=0)Color(0xFF20A565) else Color(0xFFE14B55),Icons.Filled.TrendingUp),SummaryMetric("سرمایه اولیه",Money.format(totalBuy,settings.moneyUnit),MaterialTheme.colorScheme.tertiary,Icons.Filled.Inventory2)),Icons.Filled.AutoAwesomeMosaic)
   if(selectedKind==AssetKind.STOCK&&stockDrafts.isNotEmpty()){Text("معاملات پیامکی منتظر تأیید",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);stockDrafts.forEach{draft->StockDraftCard(draft,settings.moneyUnit,onConfirm={confirmStockDraft(draft)},onIgnore={scope.launch{vm.repo.db.stockDao().updateDraft(draft.copy(status=StockDraftStatus.IGNORED))}})}}
   Text("موارد ثبت‌شده",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
   Text("${Digits.toPersian(active.size.toString())} دارایی فعال در این بخش",color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -75,7 +76,7 @@ private fun assetKindTitle(kind:Int)=when(kind){AssetKind.GOLD->"دارایی‌
  val colors=mapOf(AssetKind.GOLD to Color(0xFFFFB300),AssetKind.VEHICLE to Color(0xFF3185D8),AssetKind.PROPERTY to Color(0xFF8C5BC2),AssetKind.CURRENCY to Color(0xFF00A884),AssetKind.STOCK to Color(0xFF536DFE),AssetKind.OTHER to Color(0xFF26A69A))
  val total=assets.sumOf{it.currentValueRial}
  Box(Modifier.fillMaxSize()){
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+  Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
    ModernSummaryHero("دارایی‌ها","نمای کلی سبد دارایی شما",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("ارزش روز",Money.format(total,unit),MaterialTheme.colorScheme.primary,Icons.Filled.ShowChart),SummaryMetric("دارایی فعال",Digits.toPersian(assets.size.toString()),Color(0xFF1B9A61),Icons.Filled.ViewInAr)),Icons.Filled.AutoAwesomeMosaic)
    Text("انواع دارایی",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
    kinds.forEach{kind->val list=assets.filter{it.kind==kind};val color=colors.getValue(kind);Card(Modifier.fillMaxWidth().clickable{onSelect(kind)},shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=color.copy(.10f))){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){AssetKindGraphic(kind,color);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(assetKindTitle(kind),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold);Text("${Digits.toPersian(list.size.toString())} مورد • ${Money.format(list.sumOf{it.currentValueRial},unit)}",style=MaterialTheme.typography.bodySmall)};Text("←",color=color,style=MaterialTheme.typography.titleLarge)}}}
@@ -148,8 +149,8 @@ private fun AssetEditor(vm:AppViewModel,existing:AssetEntity?,initialKind:Int,dr
   autoLookupLoading=false
  }
 
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(11.dp)){
-  TextButton(onCancel){Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به سبد دارایی")}
+ Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(11.dp)){
+  TextButton(onCancel){ManagementBackIcon();Text("بازگشت به سبد دارایی")}
   ModernSummaryHero(if(existing==null)"افزودن دارایی" else "ویرایش دارایی","ثبت مشخصات، بهای خرید و ارزش روز",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("بهای خرید",Money.inputToRial(purchase,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",MaterialTheme.colorScheme.tertiary,Icons.Filled.Inventory2),SummaryMetric("ارزش روز",Money.inputToRial(current,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",Color(0xFF20A565),Icons.Filled.ShowChart)),Icons.Filled.AutoAwesomeMosaic)
   ComboBox("نوع دارایی",kinds,kind,{if(existing==null)kind=it},labelOf={when(it){AssetKind.GOLD->"فلزات گران‌بها";AssetKind.VEHICLE->"خودرو";AssetKind.PROPERTY->"ملک";AssetKind.CURRENCY->"دارایی ارزی";AssetKind.STOCK->"دارایی سهام بورس";else->"دارایی شخصی"}})
   if(kind!=AssetKind.STOCK) OutlinedTextField(title,{title=it},label={Text("عنوان دارایی")},modifier=Modifier.fillMaxWidth())
@@ -258,8 +259,8 @@ private fun GoldPurchaseEntry(vm:AppViewModel,asset:AssetEntity,onDone:()->Unit,
  val currentRate=if(asset.quantity>0)asset.currentValueRial/asset.quantity else 0.0
  val projectedCurrent=(currentRate*newWeight).toLong()
  val projectedGain=projectedCurrent-newCost
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-  TextButton(onCancel){Icon(Icons.Filled.ArrowBack,null);Text("بازگشت به دارایی‌ها")}
+ Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+  TextButton(onCancel){ManagementBackIcon();Text("بازگشت به دارایی‌ها")}
   ModernSummaryHero("افزودن مرحله خرید فلز","ثبت خرید جدید و محاسبه میانگین موزون",Color(0xFFFFB300),listOf(SummaryMetric("مبلغ این خرید",Money.format(paid,settings.moneyUnit),Color(0xFFFFB300),Icons.Filled.Inventory2),SummaryMetric("وزن پس از خرید",if(newWeight>0)"${Digits.toPersian(String.format(java.util.Locale.US,"%.3f",newWeight))} گرم" else "—",MaterialTheme.colorScheme.primary,Icons.Filled.ViewInAr)),Icons.Filled.AutoAwesomeMosaic)
   Text(asset.title,style=MaterialTheme.typography.titleMedium,color=Color(0xFFFFA000))
   Card(Modifier.fillMaxWidth()){Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Text("وضعیت فعلی");Text("وزن: ${Digits.toPersian(String.format(java.util.Locale.US,"%.3f",asset.quantity))} گرم");Text("جمع هزینه خرید: ${Money.format(asset.purchasePriceRial,settings.moneyUnit)}");if(asset.quantity>0)Text("میانگین خرید هر گرم: ${Money.format((asset.purchasePriceRial/asset.quantity).toLong(),settings.moneyUnit)}")}}
