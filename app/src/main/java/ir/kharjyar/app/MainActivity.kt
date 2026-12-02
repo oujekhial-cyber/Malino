@@ -51,6 +51,13 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         viewModel.onAppStart()
 
+        // درخواست معافیت باتری یک بار و با تأخیر کوتاه تا مزاحم صفحه اول نشود؛
+        // بدون آن پیامک در پس‌زمینه به گیرنده نمی‌رسد.
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(1_500)
+            ir.kharjyar.app.core.BatteryExemption.requestOnce(applicationContext)
+        }
+
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> viewModel.onAppBackground()
@@ -59,6 +66,11 @@ class MainActivity : FragmentActivity() {
                     lifecycleScope.launch {
                         runCatching {
                             ir.kharjyar.app.core.sms.UnreadBankSmsRecovery.scanOnAppOpen(applicationContext)
+                        }
+                        runCatching {
+                            // پیامک‌های شهروندی (جریمه/قبض/بیمه) هم که هنگام بسته‌بودن به
+                            // SmsReceiver نرسیده‌اند هنگام باز شدن برنامه بازیابی می‌شوند.
+                            ir.kharjyar.app.core.sms.CivicSmsRecovery.scan(applicationContext)
                         }
                     }
                 }

@@ -9,7 +9,7 @@ class ModernManagementSummaryCardsGuardTest{
  }
  @Test fun requestedPagesUseModernHero(){
   val base="src/main/java/ir/kharjyar/app/ui/screens/"
-  listOf("VehiclesScreen.kt","DebtsScreen.kt","LoansScreen.kt","CivicCenterScreen.kt").forEach{name->assertTrue(name,File(base+name).readText().contains("ModernSummaryHero("))}
-  val v=File(base+"VehiclesScreen.kt").readText();assertTrue(v.contains("بدون جریمه جدید")&&v.contains("دارای جریمه جدید")&&v.contains("VerifiedUser")&&v.contains("WarningAmber"))
+  listOf("DebtsScreen.kt","LoansScreen.kt","CivicCenterScreen.kt").forEach{name->assertTrue(name,File(base+name).readText().contains("ModernSummaryHero("))}
+  val v=File(base+"VehiclesScreen.kt").readText();assertTrue(v.contains("بدون جریمه جدید")&&v.contains("دارای جریمه جدید")&&v.contains("VehicleSectionHero(")&&v.contains("WarningAmber"))
  }
 }

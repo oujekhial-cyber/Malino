@@ -50,7 +50,13 @@ data class AccountEntity(
     /** زمان ثبت موجودی اولیه. */
     val initialBalanceAt: Long? = null,
     val archived: Boolean = false,
-    val createdAt: Long
+    val createdAt: Long,
+    /** مبنای ثابت مانده برنامه پیش از جمع تراکنش‌های قطعی. */
+    val programBalanceOffsetRial: Long? = null,
+    /** 0: منتظر؛ مثبت: شناسه پیامک پیش‌نویس؛ کمتر از -1: شناسه تراکنش تکراری؛ -1: تثبیت‌شده. */
+    @androidx.room.ColumnInfo(defaultValue = "-1") val firstBalanceSmsId: Long = -1,
+    val anchorReviewBalanceRial: Long? = null,
+    val anchorReviewAt: Long? = null
 )
 
 /** نگاشت فرستنده پیامک + شناسه داخل متن به حساب. */
@@ -197,7 +203,9 @@ data class TransactionEntity(
     /** آیا کاربر این تراکنش را دستی ویرایش کرده؟ پردازش خودکار مجدد نباید بازنویسی کند. */
     val userEdited: Boolean = false,
     /** زمان انتقال به سطل زباله؛ null یعنی تراکنش فعال است. */
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    /** فقط پیش‌نویس پیامکی معتبر جدید پیش از تکمیل، در مانده برآوردی حساب می‌شود. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val affectsBalanceWhilePending: Boolean = false
 )
 
 /** گروه انتقال بین حساب‌های خود کاربر. */

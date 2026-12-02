@@ -52,6 +52,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     val settings by viewModel.settings.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val allTransactions by viewModel.allTransactions.collectAsState()
     val scope = rememberCoroutineScope()
 
     var tx by remember { mutableStateOf<TransactionEntity?>(null) }
@@ -69,6 +70,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var minute by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDelete by remember { mutableStateOf(false) }
+    var showApplyToBalance by remember { mutableStateOf(false) }
 
     LaunchedEffect(txId) {
         // پیش از نمایش فرم، بررسی کن آیا کاربر همین برداشت/واریز را از مسیر دستی
@@ -113,6 +115,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     }
 
     val isPending = t.status == TxStatus.PENDING
+    val includedInBalance = accounts.firstOrNull { it.id == t.accountId }?.let { ir.kharjyar.app.core.balance.AccountBalance.includedInEstimate(it, t) } == true
     Column(
         modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -134,12 +137,15 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         if (isPending) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Text(
-                    "این پیش‌نویس از پیامک بانکی ساخته شده و هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید.",
+                    if (includedInBalance) "این پیامک در مانده برآوردی حساب لحاظ شده، اما هنوز نیاز به بررسی و تکمیل دارد." else if (t.source == ir.kharjyar.app.data.db.TxSource.SMS) "این پیش‌نویس از پیامک بانکی ساخته شده و هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید." else "این تراکنش هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید.",
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
+        }
+        if (isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS && !t.affectsBalanceWhilePending) {
+            TextButton(onClick = { showApplyToBalance = true }) { Text("اعمال در مانده بدون تکمیل تراکنش") }
         }
         if (t.balanceAfterRial != null) {
             Text(
@@ -163,7 +169,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
 
         NaturePicker(nature, direction, onNature = { nature = it }, onDirection = { direction = it })
         CategoryPicker(
-            categories = categories,
+            categories = ir.kharjyar.app.core.category.categoriesByUsage(categories, allTransactions),
             selectedId = categoryId,
             nature = nature,
             onCreate = { name ->
@@ -247,21 +253,31 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         }
     }
 
-    if (showDelete) {
+    if (showApplyToBalance) {
         AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("حذف تراکنش") },
-            text = { Text("این تراکنش برای همیشه حذف می‌شود. ادامه می‌دهید؟") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        viewModel.repo.txDao.delete(t.id)
-                        showDelete = false
-                        nav.popBackStack()
-                    }
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("انصراف") } }
+            onDismissRequest = { showApplyToBalance = false },
+            title = { Text("اعمال پیامک در مانده؟") },
+            text = { Text("برای پیامک قدیمی یا حساب نامطمئن، ممکن است مبلغ از قبل در مبنای مانده لحاظ شده باشد. ابتدا حساب و مانده را بررسی کنید تا مبلغ دوبار حساب نشود. جزئیات تراکنش همچنان در انتظار تکمیل می‌ماند.") },
+            confirmButton = { TextButton(onClick = {
+                showApplyToBalance = false
+                scope.launch {
+                    if (viewModel.repo.includeSmsDraftInBalance(t.id)) {
+                        tx = viewModel.repo.txDao.byId(t.id)
+                        ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context)
+                    } else error = "اعمال در مانده انجام نشد؛ حساب و تاریخ مبنای مانده را بررسی کنید."
+                }
+            }) { Text("اعمال در مانده") } },
+            dismissButton = { TextButton(onClick = { showApplyToBalance = false }) { Text("انصراف") } }
         )
+    }
+
+    if (showDelete) {
+        TransferDeletionDialog(selected = listOf(t), all = allTransactions, onDismiss = { showDelete = false }) { items ->
+            scope.launch {
+                viewModel.repo.trashTransactions(items.map { it.id })
+                showDelete = false
+                nav.popBackStack()
+            }
+        }
     }
 }

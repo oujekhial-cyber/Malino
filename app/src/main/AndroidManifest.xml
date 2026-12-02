@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+      تحویل پیامک در پس‌زمینه: بدون معافیت از بهینه‌سازی باتری، رام‌های
+      تهاجمی (MIUI/EMUI/One UI) پروسه را می‌کُشند و SmsReceiver اجرا نمی‌شود.
+      درخواست فقط یک بار و با دیالوگ سیستمی انجام می‌شود.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -42,8 +48,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/app_launcher_selected"
+        android:roundIcon="@drawable/app_launcher_selected"
         android:label="@string/app_label"
         android:supportsRtl="true"
         android:theme="@style/Theme.KharjYar"

@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.PaddingValues
@@ -364,29 +367,33 @@ fun TimePickerDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(skin.accent.copy(alpha = 0.14f))
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    WheelPicker(
-                        range = 0..23,
-                        value = hour,
-                        onValueChange = { hour = it },
-                        modifier = Modifier.width(78.dp)
-                    )
-                    Text(
-                        ":",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = skin.onBackdrop,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                    WheelPicker(
-                        range = 0..59,
-                        value = minute,
-                        onValueChange = { minute = it },
-                        modifier = Modifier.width(78.dp)
-                    )
+                // ساعت همیشه سمت چپ و دقیقه سمت راست؛ برنامه کل RTL است و بدون
+                // قفل LTR چرخ ساعت به سمت راست می‌رفت.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WheelPicker(
+                            range = 0..23,
+                            value = hour,
+                            onValueChange = { hour = it },
+                            modifier = Modifier.width(78.dp)
+                        )
+                        Text(
+                            ":",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = skin.onBackdrop,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                        WheelPicker(
+                            range = 0..59,
+                            value = minute,
+                            onValueChange = { minute = it },
+                            modifier = Modifier.width(78.dp)
+                        )
+                    }
                 }
             }
         },
