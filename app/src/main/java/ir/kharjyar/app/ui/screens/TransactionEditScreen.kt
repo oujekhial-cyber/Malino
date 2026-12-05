@@ -1,5 +1,14 @@
 package ir.kharjyar.app.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Icon
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +80,17 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var error by remember { mutableStateOf<String?>(null) }
     var showDelete by remember { mutableStateOf(false) }
     var showApplyToBalance by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrBlank()) {
+                val text = sanitizeSpeechText(spoken)
+                description = if (description.isBlank()) text else description.trimEnd() + " " + text
+                voiceError = null
+            } else voiceError = "گفتار شناسایی نشد؛ دوباره تلاش کنید یا تایپ کنید."
+        }
+    }
 
     LaunchedEffect(txId) {
         // پیش از نمایش فرم، بررسی کن آیا کاربر همین برداشت/واریز را از مسیر دستی
@@ -189,6 +209,22 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             )
         }
 
+        if (isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS) {
+            OutlinedButton(onClick = {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "بگویید این تراکنش بابت چه بوده است")
+                }
+                voiceError = null
+                if (runCatching { voiceLauncher.launch(intent) }.isFailure) voiceError = "تبدیل گفتار به متن در دسترس نیست؛ توضیح را تایپ کنید."
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Mic, contentDescription = null)
+                Text("گفتن توضیحات تراکنش")
+            }
+            Text("گفتار به توضیحات اضافه می‌شود؛ مبلغ و سایر اطلاعات پیامک تغییر نمی‌کنند. پردازش گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت انجام شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            voiceError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },

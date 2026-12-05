@@ -106,6 +106,7 @@ data class AppSettings(
     val appFontScale: Int = 100,
     /** نمایش مبالغ در کارت خانه (با دکمه چشم عوض می‌شود و ماندگار است). */
     val amountsVisible: Boolean = true,
+    val showHomeSummaryCard: Boolean = true,
     /** سقف ماهانه ریالی برای هر دسته، تکرارشونده در همه ماه‌ها. */
     val categoryBudgets: Map<Long, Long> = emptyMap(),
     val homeShortcuts: List<String> = DEFAULT_HOME_SHORTCUTS,
@@ -172,6 +173,7 @@ class SettingsRepository(private val context: Context) {
         val CARD_SHINE = booleanPreferencesKey("card_shine")
         val APP_FONT_SCALE = intPreferencesKey("app_font_scale")
         val AMOUNTS_VISIBLE = booleanPreferencesKey("amounts_visible")
+        val SHOW_HOME_SUMMARY_CARD = booleanPreferencesKey("show_home_summary_card")
         val HOME_SHORTCUTS = stringPreferencesKey("home_shortcuts")
         val CATEGORY_BUDGETS = stringPreferencesKey("category_budgets")
         val BANK_FEE_PERCENT = floatPreferencesKey("bank_fee_percent_decimal")
@@ -233,6 +235,7 @@ class SettingsRepository(private val context: Context) {
             cardShine = true, // Old preferences/backups cannot turn the permanent frame off.
             appFontScale = (p[Keys.APP_FONT_SCALE] ?: 100).coerceIn(85, 130),
             amountsVisible = p[Keys.AMOUNTS_VISIBLE] ?: true,
+            showHomeSummaryCard = p[Keys.SHOW_HOME_SUMMARY_CARD] ?: true,
             categoryBudgets = parseCategoryBudgets(p[Keys.CATEGORY_BUDGETS].orEmpty()),
             homeShortcuts = p[Keys.HOME_SHORTCUTS]?.let(::parseHomeShortcuts) ?: DEFAULT_HOME_SHORTCUTS,
             bankFeePercent = (p[Keys.BANK_FEE_PERCENT] ?: p[Keys.BANK_FEE_PERCENT_LEGACY]?.toFloat() ?: 1f).coerceIn(0f, 100f),
@@ -304,7 +307,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDigitStyle(v: DigitStyle) = edit { it[Keys.DIGIT_STYLE] = v.name }
     suspend fun setCardShine(v: Boolean) = edit { it[Keys.CARD_SHINE] = v }
     suspend fun setAppFontScale(v: Int) = edit { it[Keys.APP_FONT_SCALE] = v.coerceIn(85, 130) }
-    suspend fun setAmountsVisible(v: Boolean) = edit { it[Keys.AMOUNTS_VISIBLE] = v }
+    suspend fun setAmountsVisible(v: Boolean) {
+        edit { it[Keys.AMOUNTS_VISIBLE] = v }
+        ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)
+    }
+    suspend fun setShowHomeSummaryCard(v: Boolean) = edit { it[Keys.SHOW_HOME_SUMMARY_CARD] = v }
     suspend fun setBankFeePercent(v: Float) = edit { it[Keys.BANK_FEE_PERCENT] = v.coerceIn(0f,100f) }
     suspend fun setDashboardAccountOrder(ids: List<Long>) = edit { it[Keys.DASHBOARD_ACCOUNT_ORDER] = ids.joinToString(",") }
     suspend fun setVehicleOrder(ids: List<Long>) = edit { it[Keys.VEHICLE_ORDER] = ids.joinToString(",") }
@@ -336,7 +343,7 @@ class SettingsRepository(private val context: Context) {
             "widget_title_size" to s.widgetTitleSize.toString(), "widget_weather_size" to s.widgetWeatherSize.toString(),
             "w_weather_align" to s.widgetWeatherAlign.name, "w_weather_valign" to s.widgetWeatherVAlign.name, "widget_auto_pin" to s.widgetAutoPinned.toString(),
             "secure_screen" to s.secureScreen.toString(), "digit_style" to s.digitStyle.name, "card_shine" to s.cardShine.toString(),
-            "app_font_scale" to s.appFontScale.toString(), "amounts_visible" to s.amountsVisible.toString(), "bank_fee_percent" to s.bankFeePercent.toString(),
+            "app_font_scale" to s.appFontScale.toString(), "amounts_visible" to s.amountsVisible.toString(), "show_home_summary_card" to s.showHomeSummaryCard.toString(), "bank_fee_percent" to s.bankFeePercent.toString(),
             "dashboard_account_order" to s.dashboardAccountOrder.joinToString(","), "vehicle_order" to s.vehicleOrder.joinToString(","), "w_title_align" to s.widgetTitleAlign.name, "w_values_align" to s.widgetValuesAlign.name, "w_values_valign" to s.widgetValuesVAlign.name, "w_clock_align" to s.widgetClockAlign.name,
             "w_title_valign" to s.widgetTitleVAlign.name, "w_clock_valign" to s.widgetClockVAlign.name, "w_dates_below" to s.widgetDatesBelowClock.toString(),
             "w_clock_offset_y" to s.widgetClockOffsetY.toString(), "w_title_offset_y" to s.widgetTitleOffsetY.toString(),
@@ -366,7 +373,7 @@ class SettingsRepository(private val context: Context) {
             bool("widget_auto_pin",Keys.WIDGET_AUTO_PIN); bool("secure_screen",Keys.SECURE_SCREEN); enum("digit_style",Keys.DIGIT_STYLE,DigitStyle.entries.toTypedArray())
             map["home_shortcuts"]?.let { p[Keys.HOME_SHORTCUTS] = parseHomeShortcuts(it).joinToString(",") }
             map["category_budgets"]?.let { p[Keys.CATEGORY_BUDGETS] = encodeCategoryBudgets(parseCategoryBudgets(it)) }
-            bool("card_shine",Keys.CARD_SHINE); int("app_font_scale",Keys.APP_FONT_SCALE,85..130); bool("amounts_visible",Keys.AMOUNTS_VISIBLE); float("bank_fee_percent",Keys.BANK_FEE_PERCENT,0f..100f)
+            bool("card_shine",Keys.CARD_SHINE); int("app_font_scale",Keys.APP_FONT_SCALE,85..130); bool("amounts_visible",Keys.AMOUNTS_VISIBLE); bool("show_home_summary_card",Keys.SHOW_HOME_SUMMARY_CARD); float("bank_fee_percent",Keys.BANK_FEE_PERCENT,0f..100f)
             map["dashboard_account_order"]?.let { p[Keys.DASHBOARD_ACCOUNT_ORDER]=it }; map["vehicle_order"]?.let { p[Keys.VEHICLE_ORDER]=it }; enum("w_title_align",Keys.W_TITLE_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_align",Keys.W_VALUES_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_valign",Keys.W_VALUES_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_align",Keys.W_CLOCK_ALIGN,WidgetAlign.entries.toTypedArray())
             enum("w_title_valign",Keys.W_TITLE_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_valign",Keys.W_CLOCK_VALIGN,WidgetVAlign.entries.toTypedArray()); bool("w_dates_below",Keys.W_DATES_BELOW)
             int("w_clock_offset_y",Keys.W_CLOCK_OFFSET_Y,-40..40); int("w_title_offset_y",Keys.W_TITLE_OFFSET_Y,-40..40)

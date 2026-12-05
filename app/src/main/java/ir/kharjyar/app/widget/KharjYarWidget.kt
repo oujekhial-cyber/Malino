@@ -83,10 +83,11 @@ object WidgetRenderer {
         val app = context.applicationContext as KharjYarApp
         val settings = app.settings.current()
         val skin = skinOf(settings.widgetPalette)
-        val weather = ir.kharjyar.app.weather.WeatherService.refresh(context)
+        // Weather is refreshed by WeatherWidgetWorker; rendering privacy changes must not wait on network.
+        val weather = ir.kharjyar.app.weather.WeatherService.cached(context)
 
         val hideNumbers = settings.appLockEnabled && !settings.widgetShowNumbersWhenLocked
-        val showNumbers = settings.widgetShowNumbers && !hideNumbers
+        val showNumbers = widgetAmountsVisible(settings.amountsVisible, settings.widgetShowNumbers, hideNumbers)
 
         // ---------- داده‌ها ----------
         val today = PersianDate.today()
@@ -472,19 +473,15 @@ class KharjYarWidgetReceiver : AppWidgetProvider() {
     ) {
         if (ids.isEmpty()) return
         val appContext = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            val views = runCatching { WidgetRenderer.build(appContext) }
-                .getOrElse {
-                    // اگر رسم کامل به هر دلیلی شکست بخورد، نمای ساده جایگزین می‌شود
-                    // تا لانچر «can't load widget» نشان ندهد.
-                    WidgetRenderer.buildFallback(appContext)
-                }
-            runCatching { ids.forEach { manager.updateAppWidget(it, views) } }
-        }
+        CoroutineScope(Dispatchers.IO).launch { WidgetUpdater.updateNow(appContext) }
     }
 }
 
+internal fun widgetAmountsVisible(amountsVisible: Boolean, widgetShowNumbers: Boolean, hideNumbers: Boolean): Boolean =
+    amountsVisible && widgetShowNumbers && !hideNumbers
+
 object WidgetUpdater {
+    private val renderMutex = kotlinx.coroutines.sync.Mutex()
 
     private const val REQ_MIDNIGHT = 2001
     private const val WEATHER_WORK = "widget-weather-refresh"
@@ -561,6 +558,8 @@ object WidgetUpdater {
 
     /** رسم فوری و قابل انتظار؛ دکمه ذخیره تا پایان اعمال واقعی ویجت منتظر می‌ماند. */
     suspend fun updateNow(context: Context): Boolean = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        renderMutex.lock()
+        try {
         val appContext = context.applicationContext
         runCatching {
             val manager = AppWidgetManager.getInstance(appContext)
@@ -572,6 +571,7 @@ object WidgetUpdater {
             }
             true
         }.getOrDefault(false)
+        } finally { renderMutex.unlock() }
     }
 
     /** به‌روزرسانی همه نمونه‌های ویجت پس از تغییر داده یا تنظیمات. */

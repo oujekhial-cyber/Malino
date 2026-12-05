@@ -309,6 +309,20 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
         // ---------- پول ----------
         if (section == "numbers") {
         SectionCard("نمایش اعداد و واحد پول") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("نمایش کارت اصلی صفحه خانه")
+                    Text("کارت‌های حساب مستقل از این گزینه نمایش داده می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.showHomeSummaryCard, onCheckedChange = { scope.launch { viewModel.settingsRepo.setShowHomeSummaryCard(it) } })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("نمایش مبالغ در خانه و ویجت")
+                    Text("با خاموش کردن، مبالغ ویجت هم مخفی می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.amountsVisible, onCheckedChange = { scope.launch { viewModel.settingsRepo.setAmountsVisible(it) } })
+            }
             ComboBox(
                 label = "واحد نمایش پول",
                 options = listOf(MoneyUnit.RIAL, MoneyUnit.TOMAN),

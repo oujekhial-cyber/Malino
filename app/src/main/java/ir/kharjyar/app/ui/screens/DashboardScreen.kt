@@ -417,7 +417,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             // قبلاً «کارت خلاصه» و «ردیف حساب‌ها» دو بخش جدا و زیر هم بودند و صفحه
             // را شلوغ می‌کردند. حالا یک نوار افقی است: صفحه نخست خلاصه همه حساب‌ها،
             // و بعد از آن هر حساب یک کارت با خلاصه واریز/برداشت خودش.
-            item {
+            if (settings.showHomeSummaryCard || accounts.any { !it.archived }) item {
                 val order=settings.dashboardAccountOrder
                 val active = accounts.filter { !it.archived }.sortedBy { a -> order.indexOf(a.id).let { if(it<0) Int.MAX_VALUE else it } }
                 // با تغییر خودکار عنوان ماه در نیمه‌شب، بازه کارت‌های حساب نیز نوسازی می‌شود.
@@ -494,6 +494,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // ----- صفحه نخست: خلاصه همه حساب‌ها -----
+                        if (settings.showHomeSummaryCard) {
                             val total = rangeSummary(null)
                             val totalRial = active.sumOf { acc -> AccountBalance.estimate(acc, allTx).rial ?: 0L }
                             HeroCard(
@@ -636,6 +637,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                 }
                             }
 
+                        }
                         // ----- صفحه‌های بعدی: هر حساب یک کارت، با خلاصه خودش -----
                         active.forEachIndexed { idx, account ->
                             val isDragging = draggingId == account.id
