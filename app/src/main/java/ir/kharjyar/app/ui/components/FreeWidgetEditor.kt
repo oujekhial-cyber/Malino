@@ -34,6 +34,7 @@ import ir.kharjyar.app.data.prefs.AppSettings
 import ir.kharjyar.app.ui.theme.LocalAppSkin
 import ir.kharjyar.app.widget.FreeWidgetPart
 import ir.kharjyar.app.widget.FreeWidgetPlacement
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -55,6 +56,7 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onCh
                 var delta by remember(part) { mutableStateOf(Offset.Zero) }
                 var dragging by remember(part) { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+                var returnJob by remember(part) { mutableStateOf<Job?>(null) }
                 val proposed = if (canvasSize.width > 0 && canvasSize.height > 0)
                     placement.move(part, point.x + delta.x / canvasSize.width, point.y + delta.y / canvasSize.height) else placement
                 val invalid = dragging && delta != Offset.Zero && proposed == placement
@@ -66,7 +68,7 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onCh
                         .border(if (dragging) 1.5.dp else .5.dp, if (invalid) Color.Red else skin.accent.copy(alpha = .5f), RoundedCornerShape(6.dp))
                         .pointerInput(part, placement, canvasSize) {
                             detectDragGesturesAfterLongPress(
-                                onDragStart = { dragging = true; delta = Offset.Zero },
+                                onDragStart = { returnJob?.cancel(); dragging = true; delta = Offset.Zero },
                                 onDragCancel = { delta = Offset.Zero; dragging = false },
                                 onDragEnd = {
                                     val result = if (canvasSize.width > 0 && canvasSize.height > 0)
@@ -74,7 +76,7 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onCh
                                     if (result != placement) { delta = Offset.Zero; dragging = false; onChanged(result) }
                                     else {
                                         val from = delta; dragging = false
-                                        scope.launch { animate(1f, 0f, animationSpec = tween(180)) { value, _ -> delta = from * value } }
+                                        returnJob = scope.launch { animate(1f, 0f, animationSpec = tween(180)) { value, _ -> delta = from * value } }
                                     }
                                 }
                             ) { change, amount -> change.consume(); delta += amount }
