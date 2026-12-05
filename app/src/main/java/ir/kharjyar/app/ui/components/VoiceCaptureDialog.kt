@@ -46,7 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-internal const val VOICE_SILENCE_TIMEOUT_MS = 3_000L
+internal const val VOICE_SILENCE_TIMEOUT_MS = 5_000L
 
 /** A single, explicitly started session; late callbacks are ignored after cancellation. */
 internal class VoiceRecognitionSession(
@@ -187,7 +187,7 @@ internal fun VoiceListeningPanel(status: String, level: Float, onClose: () -> Un
             Spacer(Modifier.height(12.dp))
             NeonVoiceWave(level = level, phase = phase)
             Spacer(Modifier.height(10.dp))
-            Text("اگر تا ۳ ثانیه صحبت نکنید، برای تلاش دوباره روی میکروفون بزنید.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text("اگر تا ۵ ثانیه صحبت نکنید، برای تلاش دوباره روی میکروفون بزنید.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(5.dp))
             Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }

@@ -7,7 +7,7 @@ import org.junit.Test
 class VoiceCaptureGuardTest {
  @Test fun voiceIsExplicitlyStoppedAndDoesNotRestartItself() {
   val voice = File("src/main/java/ir/kharjyar/app/ui/components/VoiceCaptureDialog.kt").readText()
-  assertTrue(voice.contains("VOICE_SILENCE_TIMEOUT_MS = 3_000L"))
+  assertTrue(voice.contains("VOICE_SILENCE_TIMEOUT_MS = 5_000L"))
   assertTrue(voice.contains("handler.postDelayed(silenceTimeout, VOICE_SILENCE_TIMEOUT_MS)"))
   assertTrue(voice.contains("handler.removeCallbacks(silenceTimeout)"))
   assertTrue(voice.contains("engine?.cancel()"))
