@@ -76,6 +76,7 @@ private val positions=listOf(
    WeatherLocationPicker(provinces, province, city,
     onProvinceSelected={ selected -> if (selected != province) { province=selected; city=null }; saveMessage=null },
     onCitySelected={ selected -> city=selected; saveMessage=null }, enabled=!saving)
+   Text("فهرست شهرها آفلاین است و ممکن است شهرهای تازه‌تأسیس هنوز در آن نباشند.",style=MaterialTheme.typography.bodySmall)
    if(initialLocation==null && province==null) Text("شهر قبلی: ${WeatherService.city(context)}. برای تغییر، استان و شهر را انتخاب کنید.",style=MaterialTheme.typography.bodySmall)
    Button(onClick={
     val selectedProvince=province; val selectedCity=city
