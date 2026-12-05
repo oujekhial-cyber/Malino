@@ -56,6 +56,18 @@ import java.util.Locale
  */
 data class WidgetLine(val label: String, val value: String, val income: Boolean? = null)
 
+/** RemoteViews cannot resize a TextView's compound drawable independently of its text. */
+internal fun weatherIconBitmap(context: Context, drawableId: Int, sizeDp: Int): Bitmap {
+    val metrics = context.resources.displayMetrics
+    val pixels = (sizeDp.coerceIn(12, 48) * metrics.density).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+    bitmap.density = metrics.densityDpi
+    val drawable = requireNotNull(androidx.core.content.ContextCompat.getDrawable(context, drawableId)).mutate()
+    drawable.setBounds(0, 0, pixels, pixels)
+    drawable.draw(Canvas(bitmap))
+    return bitmap
+}
+
 object WidgetRenderer {
 
     /**
@@ -159,7 +171,7 @@ object WidgetRenderer {
             weather != null && weather.code in 95..99 -> R.drawable.weather_storm
             else -> R.drawable.weather_cloud
         }
-        views.setTextViewCompoundDrawables(R.id.w_weather, 0, 0, 0, weatherIcon)
+        views.setImageViewBitmap(R.id.w_weather_icon, weatherIconBitmap(context, weatherIcon, settings.widgetWeatherIconSize))
         applyOptions(views, settings)
         applyClickTargets(context, views)
 
@@ -305,7 +317,7 @@ object WidgetRenderer {
         views.setViewVisibility(R.id.w_clock, if (settings.widgetShowClock) visible else gone)
         views.setViewVisibility(R.id.w_jalali, if (settings.widgetShowDates) visible else gone)
         views.setViewVisibility(R.id.w_gregorian, if (settings.widgetShowDates) visible else gone)
-        views.setViewVisibility(R.id.w_weather, if (settings.widgetShowDates) visible else gone)
+        views.setViewVisibility(R.id.w_weather_group, if (settings.widgetShowDates) visible else gone)
 
         fun gravity(h: ir.kharjyar.app.data.prefs.WidgetAlign, v: ir.kharjyar.app.data.prefs.WidgetVAlign): Int {
             val horizontal = when (h) { ir.kharjyar.app.data.prefs.WidgetAlign.START -> android.view.Gravity.START; ir.kharjyar.app.data.prefs.WidgetAlign.CENTER -> android.view.Gravity.CENTER_HORIZONTAL; ir.kharjyar.app.data.prefs.WidgetAlign.END -> android.view.Gravity.END }
@@ -323,8 +335,8 @@ object WidgetRenderer {
         listOf(R.id.w_clock, R.id.w_jalali, R.id.w_gregorian).forEach {
             views.setInt(it, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
         }
-        views.setInt(R.id.w_weather, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
-        views.setViewPadding(R.id.w_weather, 0, 0, 0, 0)
+        views.setInt(R.id.w_weather_group, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
+        views.setViewPadding(R.id.w_weather_group, 0, 0, 0, 0)
 
         val sp = TypedValue.COMPLEX_UNIT_SP
         views.setTextViewTextSize(R.id.w_title, sp, settings.widgetTitleSize.toFloat())

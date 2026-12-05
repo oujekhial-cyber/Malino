@@ -211,15 +211,28 @@
             android:textColor="#A99CB3" />
     </LinearLayout>
 </LinearLayout>
-    <TextView
-        android:id="@+id/w_weather"
+    <LinearLayout
+        android:id="@+id/w_weather_group"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:orientation="vertical"
         android:gravity="top|center_horizontal"
-        android:padding="12dp"
-        android:maxLines="1"
-        android:textSize="12sp"
-        android:textColor="#FFFFFF" />
+        android:padding="12dp">
+        <TextView
+            android:id="@+id/w_weather"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textSize="12sp"
+            android:textColor="#FFFFFF" />
+        <ImageView
+            android:id="@+id/w_weather_icon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@null" />
+    </LinearLayout>
 
     <!-- تازه‌سازی دستی داده‌های ویجت بدون بازکردن برنامه -->
     <ImageButton

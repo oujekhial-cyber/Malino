@@ -24,6 +24,6 @@ class WidgetSettingsAndAccountHintTest {
  }
  @Test fun `weather has graphical view under date controls`() {
   val renderer=File("src/main/java/ir/kharjyar/app/widget/KharjYarWidget.kt").readText()
-  assertTrue(renderer.contains("R.id.w_weather"));assertTrue(renderer.contains("setTextViewCompoundDrawables"));assertTrue(renderer.contains("widgetDateSize"));assertTrue(renderer.contains("widgetShowDates"))
+  assertTrue(renderer.contains("R.id.w_weather"));assertTrue(renderer.contains("setImageViewBitmap(R.id.w_weather_icon"));assertTrue(renderer.contains("settings.widgetWeatherIconSize"));assertTrue(renderer.contains("widgetDateSize"));assertTrue(renderer.contains("widgetShowDates"))
  }
 }
