@@ -17,6 +17,10 @@ import ir.kharjyar.app.ui.components.*
 import ir.kharjyar.app.widget.KharjYarWidgetReceiver
 import ir.kharjyar.app.widget.WidgetUpdater
 import ir.kharjyar.app.widget.FreeWidgetPlacement
+import ir.kharjyar.app.weather.IranCityCatalog
+import ir.kharjyar.app.weather.IranianProvince
+import ir.kharjyar.app.weather.IranianCity
+import ir.kharjyar.app.weather.WeatherService
 import kotlinx.coroutines.launch
 
 private enum class WidgetElement(val label:String) { TITLE("نام برنامه"), CLOCK("ساعت"), DATES("تاریخ‌ها"), WEATHER_ICON("آیکون وضعیت هوا"), VALUES("مبالغ"), LABELS("عنوان مبالغ") }
@@ -27,7 +31,11 @@ private val positions=listOf(
  WidgetPosition(WidgetAlign.START,WidgetVAlign.BOTTOM,"پایین سمت راست"),WidgetPosition(WidgetAlign.CENTER,WidgetVAlign.BOTTOM,"پایین وسط"),WidgetPosition(WidgetAlign.END,WidgetVAlign.BOTTOM,"پایین سمت چپ"))
 
 @Composable fun WidgetSettingsScreen(viewModel:AppViewModel){
- val context=LocalContext.current;val scope=rememberCoroutineScope();val settings by viewModel.settings.collectAsState();var city by remember{mutableStateOf(ir.kharjyar.app.weather.WeatherService.city(context))};var element by remember{mutableStateOf(WidgetElement.TITLE)};var saving by remember{mutableStateOf(false)};var saveMessage by remember{mutableStateOf<String?>(null)}
+ val context=LocalContext.current;val scope=rememberCoroutineScope();val settings by viewModel.settings.collectAsState();var element by remember{mutableStateOf(WidgetElement.TITLE)};var saving by remember{mutableStateOf(false)};var saveMessage by remember{mutableStateOf<String?>(null)}
+ val provinces=remember(context){IranCityCatalog.load(context)}
+ val initialLocation=remember(context){IranCityCatalog.find(provinces, WeatherService.city(context), WeatherService.province(context))}
+ var province by remember { mutableStateOf<IranianProvince?>(initialLocation?.province) }
+ var city by remember { mutableStateOf<IranianCity?>(initialLocation?.city) }
  fun apply(block:suspend()->Unit){scope.launch{block();WidgetUpdater.requestUpdate(context)}}
  fun positionOf():WidgetPosition=when(element){WidgetElement.TITLE->positions.first{it.h==settings.widgetTitleAlign&&it.v==settings.widgetTitleVAlign};WidgetElement.VALUES,WidgetElement.LABELS->positions.first{it.h==settings.widgetValuesAlign&&it.v==settings.widgetValuesVAlign};else->positions.first{it.h==settings.widgetClockAlign&&it.v==settings.widgetClockVAlign}}
  fun size():Int=when(element){WidgetElement.TITLE->settings.widgetTitleSize;WidgetElement.CLOCK->settings.widgetClockSize;WidgetElement.DATES->settings.widgetDateSize;WidgetElement.WEATHER_ICON->settings.widgetWeatherIconSize;WidgetElement.VALUES->settings.widgetValueSize;WidgetElement.LABELS->settings.widgetLabelSize}
@@ -64,7 +72,27 @@ private val positions=listOf(
     else->ToggleRow("نمایش اعداد","",settings.widgetShowNumbers){apply{viewModel.settingsRepo.setWidgetShowNumbers(it)}}
    }
   }
-  WidgetCard("هواشناسی") {OutlinedTextField(city,{city=it;saveMessage=null},label={Text("شهر")},modifier=Modifier.fillMaxWidth());Button({if(!saving)scope.launch{saving=true;saveMessage=null;ir.kharjyar.app.weather.WeatherService.setCity(context,city);val weather=ir.kharjyar.app.weather.WeatherService.refresh(context,force=true);val updated=WidgetUpdater.updateNow(context);saveMessage=when{weather==null->"شهر یا اطلاعات هواشناسی دریافت نشد؛ اتصال اینترنت و نام شهر را بررسی کنید.";!updated->"هواشناسی دریافت شد، اما بروزرسانی ویجت انجام نشد.";else->"تنظیمات و هواشناسی فوراً روی ویجت بروزرسانی شد."};saving=false}},Modifier.fillMaxWidth(),enabled=!saving&&city.isNotBlank()){if(saving)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("ذخیره و بروزرسانی فوری")};saveMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=if(it.startsWith("تنظیمات"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)}}
+  WidgetCard("هواشناسی") {
+   WeatherLocationPicker(provinces, province, city,
+    onProvinceSelected={ selected -> if (selected != province) { province=selected; city=null }; saveMessage=null },
+    onCitySelected={ selected -> city=selected; saveMessage=null }, enabled=!saving)
+   if(initialLocation==null && province==null) Text("شهر قبلی: ${WeatherService.city(context)}. برای تغییر، استان و شهر را انتخاب کنید.",style=MaterialTheme.typography.bodySmall)
+   Button(onClick={
+    val selectedProvince=province; val selectedCity=city
+    if(!saving && selectedProvince!=null && selectedCity!=null) scope.launch {
+     saving=true;saveMessage=null
+     try {
+      WeatherService.setCity(context,selectedCity.name,selectedProvince.name)
+      val weather=WeatherService.refresh(context,force=true)
+      val updated=WidgetUpdater.updateNow(context)
+      saveMessage=when{weather==null->"شهر ذخیره شد، اما اطلاعات هواشناسی دریافت نشد؛ اتصال اینترنت را بررسی کنید.";!updated->"هواشناسی دریافت شد، اما بروزرسانی ویجت انجام نشد.";else->"تنظیمات و هواشناسی فوراً روی ویجت بروزرسانی شد."}
+     } catch (_:Exception) { saveMessage="ذخیره یا بروزرسانی انجام نشد؛ دوباره تلاش کنید." } finally { saving=false }
+    }
+   },modifier=Modifier.fillMaxWidth(),enabled=!saving&&province!=null&&city!=null) {
+    if(saving) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("ذخیره و بروزرسانی فوری")
+   }
+   saveMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=if(it.startsWith("تنظیمات"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)}
+  }
   OutlinedButton({draft=FreeWidgetPlacement.default;layoutMessage=null;apply{viewModel.settingsRepo.resetWidget()}},Modifier.fillMaxWidth()){Text("بازنشانی تنظیمات ویجت به حالت اولیه")}
   OutlinedButton({val m=AppWidgetManager.getInstance(context);if(m.isRequestPinAppWidgetSupported)m.requestPinAppWidget(ComponentName(context,KharjYarWidgetReceiver::class.java),null,null)},Modifier.fillMaxWidth()){Text("افزودن ویجت به صفحه اصلی")}
  }

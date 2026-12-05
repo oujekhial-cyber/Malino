@@ -360,7 +360,7 @@ class SettingsRepository(private val context: Context) {
             "w_title_valign" to s.widgetTitleVAlign.name, "w_clock_valign" to s.widgetClockVAlign.name, "w_dates_below" to s.widgetDatesBelowClock.toString(),
             "w_clock_offset_y" to s.widgetClockOffsetY.toString(), "w_title_offset_y" to s.widgetTitleOffsetY.toString(),
             "category_budgets" to encodeCategoryBudgets(s.categoryBudgets), "home_shortcuts" to s.homeShortcuts.joinToString(","),
-            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context), "civic_sms_window_days" to s.civicSmsWindowDays.toString()
+            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context), "weather_province" to (ir.kharjyar.app.weather.WeatherService.province(context) ?: ""), "civic_sms_window_days" to s.civicSmsWindowDays.toString()
         )
     }
 
@@ -395,7 +395,7 @@ class SettingsRepository(private val context: Context) {
             int("w_clock_offset_y",Keys.W_CLOCK_OFFSET_Y,-40..40); int("w_title_offset_y",Keys.W_TITLE_OFFSET_Y,-40..40)
             int("civic_sms_window_days",Keys.CIVIC_SMS_WINDOW_DAYS,0..365)
         }
-        map["weather_city"]?.takeIf { it.isNotBlank() }?.let { ir.kharjyar.app.weather.WeatherService.setCity(context, it) }
+        map["weather_city"]?.takeIf { it.isNotBlank() }?.let { ir.kharjyar.app.weather.WeatherService.setCity(context, it, map["weather_province"]?.takeIf { province -> province.isNotBlank() }) }
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
