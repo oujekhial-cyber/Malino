@@ -26,16 +26,13 @@ class PrivacyGuardTest {
     }
 
     @Test
-    fun `voice input does not require microphone permission`() {
-        // ضبط صدا را برنامه سیستمی انجام می‌دهد، نه خرج‌یار
-        assertFalse(
-            "ورودی صوتی نباید به مجوز میکروفون نیاز داشته باشد",
-            manifest.contains("android.permission.RECORD_AUDIO")
-        )
-        assertTrue(
-            "برای دیدن برنامه گفتار به متن، queries لازم است",
-            manifest.contains("android.speech.action.RECOGNIZE_SPEECH")
-        )
+    fun `microphone is requested only for voice and service visibility is declared`() {
+        assertTrue(manifest.contains("android.permission.RECORD_AUDIO"))
+        assertTrue(manifest.contains("android.speech.RecognitionService"))
+        val voice = File("src/main/java/ir/kharjyar/app/ui/components/VoiceCaptureDialog.kt").readText()
+        assertTrue(voice.contains("ActivityResultContracts.RequestPermission()"))
+        assertTrue(voice.contains("session.cancel()"))
+        assertTrue(voice.contains("سرویس گوشی"))
     }
 
     @Test

@@ -1,9 +1,10 @@
 package ir.kharjyar.app.ui.screens
 
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
+import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,7 +85,7 @@ import kotlinx.coroutines.launch
  * برنامه مبلغ، حساب، دسته و تاریخ را درمی‌آورد. نتیجه همیشه اول نمایش داده
  * می‌شود و بدون تأیید کاربر چیزی ثبت نمی‌شود.
  *
- * تمام تحلیل روی خود گوشی انجام می‌شود؛ هیچ داده‌ای به اینترنت نمی‌رود.
+ * تحلیل محلی است مگر اینکه دستیار آنلاین فعال باشد؛ تبدیل گفتار ممکن است توسط سرویس گوشی انجام شود.
  */
 @Composable
 fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
@@ -121,57 +122,26 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    // آیا این گوشی اصلاً برنامه تبدیل گفتار به متن دارد؟
-    val voiceAvailable = remember {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .resolveActivity(context.packageManager) != null
+    val voiceAvailable = remember { SpeechRecognizer.isRecognitionAvailable(context) }
+    var showVoice by remember { mutableStateOf(false) }
+    fun startVoice() {
+        if (voiceAvailable) { voiceError = null; showVoice = true }
+        else voiceError = "موتور تبدیل گفتار به متن روی این گوشی در دسترس نیست؛ لطفاً تایپ کنید."
     }
-
-    /**
-     * تبدیل گفتار به متن با برنامه سیستمی اندروید.
-     * چون ضبط صدا را همان برنامه انجام می‌دهد، خرج‌یار به مجوز میکروفون نیاز ندارد.
-     */
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val spoken = result.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-            ?.trim()
-        if (!spoken.isNullOrBlank()) {
-            // برخی نسخه‌های موتور گفتار گوگل واژه رایج «سوپرمارکت» را به‌اشتباه
-            // سانسور می‌کنند (س***مارکت). فقط همین الگوی شناخته‌شده را محلی اصلاح می‌کنیم.
+    // Preserve automatic voice entry only after microphone permission was previously granted.
+    LaunchedEffect(voiceAvailable) {
+        if (voiceAvailable && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
+    }
+    if (showVoice) VoiceCaptureDialog(
+        onResult = { spoken ->
+            showVoice = false
             input = sanitizeSpeechText(spoken)
             voiceError = null
             analyzeSpokenCommand = true
-        }
-    }
-
-    fun startVoice() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-            // به کاربر اجازه مکث طبیعی میان بخش‌های یک فرمان طولانی داده می‌شود.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15_000L)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "فرمان کامل را بگویید؛ هنگام مکث منتظر می‌مانم")
-        }
-        val ok = runCatching { speechLauncher.launch(intent); true }.getOrDefault(false)
-        if (!ok) {
-            voiceError = "تبدیل گفتار به متن در دسترس نیست؛ لطفاً تایپ کنید."
-        }
-    }
-
-    // ورود به صفحه «ثبت سریع» بلافاصله موتور گفتار سیستم/گوگل را باز می‌کند؛
-    // خود صفحه نیز پشت آن آماده است و در صورت لغو، تایپ دستی در دسترس می‌ماند.
-    LaunchedEffect(voiceAvailable) {
-        if (voiceAvailable) startVoice()
-    }
+        },
+        onDismiss = { showVoice = false },
+        onError = { message -> showVoice = false; voiceError = message }
+    )
 
     fun handleSettingsCommand(command:SettingsCommand):Boolean {
         settingsResult=null

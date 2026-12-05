@@ -1,10 +1,6 @@
 package ir.kharjyar.app.ui.screens
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
@@ -81,16 +77,17 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var showDelete by remember { mutableStateOf(false) }
     var showApplyToBalance by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf<String?>(null) }
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-            if (!spoken.isNullOrBlank()) {
-                val text = sanitizeSpeechText(spoken)
-                description = if (description.isBlank()) text else description.trimEnd() + " " + text
-                voiceError = null
-            } else voiceError = "گفتار شناسایی نشد؛ دوباره تلاش کنید یا تایپ کنید."
-        }
-    }
+    var showVoice by remember { mutableStateOf(false) }
+    if (showVoice) VoiceCaptureDialog(
+        onResult = { spoken ->
+            val text = sanitizeSpeechText(spoken)
+            description = if (description.isBlank()) text else description.trimEnd() + " " + text
+            voiceError = null
+            showVoice = false
+        },
+        onDismiss = { showVoice = false },
+        onError = { message -> voiceError = message; showVoice = false }
+    )
 
     LaunchedEffect(txId) {
         // پیش از نمایش فرم، بررسی کن آیا کاربر همین برداشت/واریز را از مسیر دستی
@@ -211,13 +208,8 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
 
         if (isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS) {
             OutlinedButton(onClick = {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "بگویید این تراکنش بابت چه بوده است")
-                }
                 voiceError = null
-                if (runCatching { voiceLauncher.launch(intent) }.isFailure) voiceError = "تبدیل گفتار به متن در دسترس نیست؛ توضیح را تایپ کنید."
+                showVoice = true
             }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.Mic, contentDescription = null)
                 Text("گفتن توضیحات تراکنش")

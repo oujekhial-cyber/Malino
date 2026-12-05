@@ -32,7 +32,7 @@ class HomeWidgetVoiceGuardTest {
     @Test fun speechCompletesSmsDraftWithoutAutomaticSavingOrChangingBankFields() {
         val screen = File("src/main/java/ir/kharjyar/app/ui/screens/TransactionEditScreen.kt").readText()
         assertTrue(screen.contains("isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS"))
-        assertTrue(screen.contains("RecognizerIntent.ACTION_RECOGNIZE_SPEECH"))
+        assertTrue(screen.contains("VoiceCaptureDialog("))
         assertTrue(screen.contains("description.trimEnd() + \" \" + text"))
         assertTrue(screen.contains("voiceError"))
         assertTrue(screen.contains("پردازش گفتار ممکن است"))

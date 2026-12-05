@@ -20,10 +20,12 @@
       مجوز در همان لحظه استفاده گرفته می‌شود و برنامه بدون آن هم کامل کار می‌کند.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- فقط پس از درخواست کاربر برای تشخیص گفتار زنده -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
-    <!-- اینترنت فقط برای دریافت دمای موقعیت گوشی از سرویس هواشناسی استفاده می‌شود. -->
+    <!-- اینترنت برای هواشناسی و قابلیت‌های آنلاین اختیاری استفاده می‌شود. -->
 
     <!--
       از اندروید ۱۱ دیدِ برنامه‌ها محدود است؛ بدون این بخش resolveActivity
@@ -31,13 +33,14 @@
     -->
     <!--
       برای تشخیص اینکه گوشی برنامه «تبدیل گفتار به متن» دارد یا نه.
-      خودِ ضبط صدا توسط همان برنامه سیستمی انجام می‌شود، بنابراین خرج‌یار
-      به مجوز RECORD_AUDIO نیاز ندارد و همچنان بدون مجوز اینترنت کار می‌کند.
+      سرویس تشخیص گفتار ممکن است برای پردازش از اینترنت استفاده کند.
+      دسترسی میکروفون فقط هنگام استفاده از ورودی صوتی درخواست می‌شود.
     -->
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
 
     <application
