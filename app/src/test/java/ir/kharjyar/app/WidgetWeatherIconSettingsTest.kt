@@ -17,7 +17,7 @@ class WidgetWeatherIconSettingsTest {
         assertTrue(screen.contains("WEATHER_ICON(\"آیکون وضعیت هوا\")"))
         assertTrue(screen.contains("setWidgetWeatherIconSize(v)"))
         assertTrue(screen.contains("if(element==WidgetElement.WEATHER_ICON) 12..48"))
-        assertTrue(screen.contains("if(element!=WidgetElement.WEATHER_ICON) ComboBox"))
+        assertTrue(screen.contains("element!=WidgetElement.WEATHER_ICON) ComboBox"))
         assertTrue(preview.contains("opts.weatherIconSize.coerceIn(12, 48).dp"))
         assertTrue(renderer.contains("weatherIconBitmap(context, weatherIcon, settings.widgetWeatherIconSize)"))
         assertTrue(renderer.contains("setTextViewTextSize(R.id.w_weather, sp, settings.widgetDateSize.toFloat())"))

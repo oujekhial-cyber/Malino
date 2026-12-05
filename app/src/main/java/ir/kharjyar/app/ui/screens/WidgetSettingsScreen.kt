@@ -16,6 +16,7 @@ import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.*
 import ir.kharjyar.app.widget.KharjYarWidgetReceiver
 import ir.kharjyar.app.widget.WidgetUpdater
+import ir.kharjyar.app.widget.FreeWidgetPlacement
 import kotlinx.coroutines.launch
 
 private enum class WidgetElement(val label:String) { TITLE("نام برنامه"), CLOCK("ساعت"), DATES("تاریخ‌ها"), WEATHER_ICON("آیکون وضعیت هوا"), VALUES("مبالغ"), LABELS("عنوان مبالغ") }
@@ -31,21 +32,29 @@ private val positions=listOf(
  fun positionOf():WidgetPosition=when(element){WidgetElement.TITLE->positions.first{it.h==settings.widgetTitleAlign&&it.v==settings.widgetTitleVAlign};WidgetElement.VALUES,WidgetElement.LABELS->positions.first{it.h==settings.widgetValuesAlign&&it.v==settings.widgetValuesVAlign};else->positions.first{it.h==settings.widgetClockAlign&&it.v==settings.widgetClockVAlign}}
  fun size():Int=when(element){WidgetElement.TITLE->settings.widgetTitleSize;WidgetElement.CLOCK->settings.widgetClockSize;WidgetElement.DATES->settings.widgetDateSize;WidgetElement.WEATHER_ICON->settings.widgetWeatherIconSize;WidgetElement.VALUES->settings.widgetValueSize;WidgetElement.LABELS->settings.widgetLabelSize}
  fun setSize(v:Int){val selected=element;apply{when(selected){WidgetElement.TITLE->viewModel.settingsRepo.setWidgetTitleSize(v);WidgetElement.CLOCK->viewModel.settingsRepo.setWidgetClockSize(v);WidgetElement.DATES->viewModel.settingsRepo.setWidgetDateSize(v);WidgetElement.WEATHER_ICON->viewModel.settingsRepo.setWidgetWeatherIconSize(v);WidgetElement.VALUES->viewModel.settingsRepo.setWidgetValueSize(v);WidgetElement.LABELS->viewModel.settingsRepo.setWidgetLabelSize(v)}}}
- val lines=listOf(WidgetPreviewLine("واریز مهر","۵٬۸۷۰٬۰۰۰",true),WidgetPreviewLine("برداشت مهر","۳٬۲۵۰٬۰۰۰",false))
+ var draft by remember(settings.widgetFreePlacement) { mutableStateOf(FreeWidgetPlacement.decode(settings.widgetFreePlacement) ?: FreeWidgetPlacement.default) }
+ var savingLayout by remember { mutableStateOf(false) }; var layoutMessage by remember { mutableStateOf<String?>(null) }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   WidgetCard("چیدمان لمسی ویجت"){
-   Text("هر کپسول را نگه دارید و به جای دلخواه بکشید؛ پس از رهاکردن به نزدیک‌ترین جایگاه سازگار متصل می‌شود. خط‌های همراه هر بخش نیز با همان بخش جابه‌جا می‌شوند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-   WidgetPreview(settings.widgetLayout,settings.widgetOpacity,settings.widgetShowNumbers,lines,showTitle=settings.widgetShowTitle,showClock=settings.widgetShowClock,showDates=settings.widgetShowDates,weatherIconSize=settings.widgetWeatherIconSize,clockSize=settings.widgetClockSize,valueSize=settings.widgetValueSize,labelSize=settings.widgetLabelSize,editable=true,titleAlign=settings.widgetTitleAlign,titleVAlign=settings.widgetTitleVAlign,clockAlign=settings.widgetClockAlign,clockVAlign=settings.widgetClockVAlign,valuesAlign=settings.widgetValuesAlign,valuesVAlign=settings.widgetValuesVAlign,onTitlePlaced={h,v->apply{viewModel.settingsRepo.setWidgetTitleAlign(h);viewModel.settingsRepo.setWidgetTitleVAlign(v)}},onValuesPlaced={h,v->apply{viewModel.settingsRepo.setWidgetValuesAlign(h);viewModel.settingsRepo.setWidgetValuesVAlign(v)}},onClockPlaced={h,v->apply{viewModel.settingsRepo.setWidgetClockAlign(h);viewModel.settingsRepo.setWidgetClockVAlign(v)}})
+   Text("هر جزء را نگه دارید و با انگشت بکشید. اگر روی جزء دیگری رها شود، به جای قبلی برمی‌گردد. پس از چیدمان، دکمه ذخیره را بزنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   FreeWidgetEditor(draft, settings) { draft = it; layoutMessage = null }
+   Text("پیش‌نمایش نمونه است؛ در ویجت کوچک یا با فونت بزرگ ممکن است محتوای بعضی قسمت‌ها بریده شود. برای فضای بیشتر ویجت را بزرگ‌تر کنید.",style=MaterialTheme.typography.bodySmall)
+   Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Button(onClick={ if(!savingLayout) scope.launch { savingLayout=true; layoutMessage=null; try { viewModel.settingsRepo.setWidgetFreePlacement(draft.encode()); layoutMessage=if(WidgetUpdater.updateNow(context)) "چیدمان ذخیره شد." else "چیدمان ذخیره شد؛ بروزرسانی ویجت انجام نشد." } catch (_: Exception) { layoutMessage="ذخیره چیدمان انجام نشد." } finally { savingLayout=false } } }, modifier=Modifier.weight(1f), enabled=!savingLayout) { Text("ذخیره چیدمان") }
+    OutlinedButton(onClick={draft=FreeWidgetPlacement.default;layoutMessage=null},enabled=!savingLayout) { Text("چیدمان اولیه") }
+   }
+   layoutMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
   }
   WidgetCard("ظاهر ویجت"){
    ComboBox("تم ویجت",Palette.entries.toList(),settings.widgetPalette,{apply{viewModel.settingsRepo.setWidgetPalette(it)}},labelOf={ir.kharjyar.app.ui.theme.skinOf(it).title})
+   if(settings.widgetFreePlacement != null) Text("در چیدمان آزاد، موقعیت اجزا از پیش‌نمایش ذخیره‌شده گرفته می‌شود؛ قالب بر ظاهر پس‌زمینه اثر دارد.",style=MaterialTheme.typography.bodySmall)
    ComboBox("قالب",WidgetLayout.entries.toList(),settings.widgetLayout,{apply{viewModel.settingsRepo.setWidgetLayout(it)}},labelOf={widgetLayoutLabel(it)})
    ComboBox("محتوا",WidgetContent.entries.toList(),settings.widgetContent,{apply{viewModel.settingsRepo.setWidgetContent(it)}},labelOf={widgetContentLabel(it)})
    LabeledSlider("شفافیت",settings.widgetOpacity,0..100,{apply{viewModel.settingsRepo.setWidgetOpacity(it)}},"٪")
   }
   WidgetCard("تنظیم جزء انتخابی"){
    ComboBox("جزء ویجت",WidgetElement.entries.toList(),element,{element=it},labelOf={it.label})
-   if(element!=WidgetElement.WEATHER_ICON) ComboBox("جای قرارگیری",positions,positionOf(),{p->apply{when(element){WidgetElement.TITLE->{viewModel.settingsRepo.setWidgetTitleAlign(p.h);viewModel.settingsRepo.setWidgetTitleVAlign(p.v)};WidgetElement.VALUES,WidgetElement.LABELS->{viewModel.settingsRepo.setWidgetValuesAlign(p.h);viewModel.settingsRepo.setWidgetValuesVAlign(p.v)};else->{viewModel.settingsRepo.setWidgetClockAlign(p.h);viewModel.settingsRepo.setWidgetClockVAlign(p.v)}}}},labelOf={it.label})
+   if(settings.widgetFreePlacement == null && element!=WidgetElement.WEATHER_ICON) ComboBox("جای قرارگیری",positions,positionOf(),{p->apply{when(element){WidgetElement.TITLE->{viewModel.settingsRepo.setWidgetTitleAlign(p.h);viewModel.settingsRepo.setWidgetTitleVAlign(p.v)};WidgetElement.VALUES,WidgetElement.LABELS->{viewModel.settingsRepo.setWidgetValuesAlign(p.h);viewModel.settingsRepo.setWidgetValuesVAlign(p.v)};else->{viewModel.settingsRepo.setWidgetClockAlign(p.h);viewModel.settingsRepo.setWidgetClockVAlign(p.v)}}}},labelOf={it.label})
    LabeledSlider("اندازه ${element.label}",size(),if(element==WidgetElement.WEATHER_ICON) 12..48 else 8..72,{setSize(it)})
    when(element){
     WidgetElement.TITLE->ToggleRow("نمایش نام برنامه","",settings.widgetShowTitle){apply{viewModel.settingsRepo.setWidgetShowTitle(it)}}
@@ -56,7 +65,7 @@ private val positions=listOf(
    }
   }
   WidgetCard("هواشناسی") {OutlinedTextField(city,{city=it;saveMessage=null},label={Text("شهر")},modifier=Modifier.fillMaxWidth());Button({if(!saving)scope.launch{saving=true;saveMessage=null;ir.kharjyar.app.weather.WeatherService.setCity(context,city);val weather=ir.kharjyar.app.weather.WeatherService.refresh(context,force=true);val updated=WidgetUpdater.updateNow(context);saveMessage=when{weather==null->"شهر یا اطلاعات هواشناسی دریافت نشد؛ اتصال اینترنت و نام شهر را بررسی کنید.";!updated->"هواشناسی دریافت شد، اما بروزرسانی ویجت انجام نشد.";else->"تنظیمات و هواشناسی فوراً روی ویجت بروزرسانی شد."};saving=false}},Modifier.fillMaxWidth(),enabled=!saving&&city.isNotBlank()){if(saving)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("ذخیره و بروزرسانی فوری")};saveMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=if(it.startsWith("تنظیمات"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)}}
-  OutlinedButton({apply{viewModel.settingsRepo.resetWidget()}},Modifier.fillMaxWidth()){Text("بازنشانی تنظیمات ویجت به حالت اولیه")}
+  OutlinedButton({draft=FreeWidgetPlacement.default;layoutMessage=null;apply{viewModel.settingsRepo.resetWidget()}},Modifier.fillMaxWidth()){Text("بازنشانی تنظیمات ویجت به حالت اولیه")}
   OutlinedButton({val m=AppWidgetManager.getInstance(context);if(m.isRequestPinAppWidgetSupported)m.requestPinAppWidget(ComponentName(context,KharjYarWidgetReceiver::class.java),null,null)},Modifier.fillMaxWidth()){Text("افزودن ویجت به صفحه اصلی")}
  }
 }

@@ -91,7 +91,7 @@ object WidgetRenderer {
         }
 
     /** ساخت نمای کامل ویجت بر اساس تنظیمات کاربر. */
-    suspend fun build(context: Context): RemoteViews {
+    suspend fun build(context: Context, widthDp: Float = 250f, heightDp: Float = 110f): RemoteViews {
         val app = context.applicationContext as KharjYarApp
         val settings = app.settings.current()
         val skin = skinOf(settings.widgetPalette)
@@ -148,7 +148,8 @@ object WidgetRenderer {
             "امروز ${today.dayOfWeekName()} ${Digits.toPersian(today.day.toString())} ${today.monthName()}"
 
         // ---------- ساخت نما ----------
-        val layoutRes = when (settings.widgetLayout) {
+        val freePlacement = FreeWidgetPlacement.decode(settings.widgetFreePlacement)
+        val layoutRes = if (freePlacement != null) R.layout.w_free else when (settings.widgetLayout) {
             WidgetLayout.ROYAL -> R.layout.w_royal
             WidgetLayout.MINIMAL -> R.layout.w_minimal
             WidgetLayout.PANELS, WidgetLayout.STACKED -> R.layout.w_panels
@@ -173,9 +174,33 @@ object WidgetRenderer {
         }
         views.setImageViewBitmap(R.id.w_weather_icon, weatherIconBitmap(context, weatherIcon, settings.widgetWeatherIconSize))
         applyOptions(views, settings)
+        if (freePlacement != null) {
+            applyFreePlacement(views, freePlacement, widthDp, heightDp)
+            applyFreeClickTargets(context, views)
+        }
         applyClickTargets(context, views)
 
         return views
+    }
+
+    internal fun applyFreePlacement(views: RemoteViews, placement: FreeWidgetPlacement, widthDp: Float, heightDp: Float) {
+        val ids = mapOf(FreeWidgetPart.TITLE to R.id.w_app_area, FreeWidgetPart.CLOCK to R.id.w_clock_area,
+            FreeWidgetPart.DATES to R.id.w_dates_area, FreeWidgetPart.WEATHER to R.id.w_weather_group,
+            FreeWidgetPart.VALUES to R.id.w_values_area, FreeWidgetPart.REFRESH to R.id.w_refresh)
+        val w = widthDp.coerceIn(100f, 1000f); val h = heightDp.coerceIn(60f, 1000f)
+        for ((part, id) in ids) {
+            val point = placement.points.getValue(part)
+            views.setViewLayoutWidth(id, w * part.width, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(id, h * part.height, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutMargin(id, RemoteViews.MARGIN_LEFT, w * point.x, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutMargin(id, RemoteViews.MARGIN_TOP, h * point.y, TypedValue.COMPLEX_UNIT_DIP)
+        }
+    }
+
+    private fun applyFreeClickTargets(context: Context, views: RemoteViews) {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(context, REQ_APP, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        listOf(R.id.w_dates_area, R.id.w_values_area, R.id.w_weather_group).forEach { views.setOnClickPendingIntent(it, pending) }
     }
 
     /**
@@ -577,9 +602,17 @@ object WidgetUpdater {
             val manager = AppWidgetManager.getInstance(appContext)
             val ids = manager.getAppWidgetIds(ComponentName(appContext, KharjYarWidgetReceiver::class.java))
             if (ids.isNotEmpty()) {
-                val views = runCatching { WidgetRenderer.build(appContext) }
-                    .getOrElse { WidgetRenderer.buildFallback(appContext) }
-                ids.forEach { manager.updateAppWidget(it, views) }
+                ids.forEach { id ->
+                    val options = manager.getAppWidgetOptions(id)
+                    val landscape = appContext.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    val widthKey = if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
+                    val heightKey = if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT
+                    val width = options.getInt(widthKey, 250).takeIf { it > 0 } ?: 250
+                    val height = options.getInt(heightKey, 110).takeIf { it > 0 } ?: 110
+                    val views = runCatching { WidgetRenderer.build(appContext, width.toFloat(), height.toFloat()) }
+                        .getOrElse { WidgetRenderer.buildFallback(appContext) }
+                    manager.updateAppWidget(id, views)
+                }
             }
             true
         }.getOrDefault(false)

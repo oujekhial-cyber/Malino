@@ -94,6 +94,8 @@ data class AppSettings(
     val widgetWeatherSize: Int = 12,
     /** اندازه مستقل آیکون وضعیت هوا بر حسب dp. */
     val widgetWeatherIconSize: Int = 24,
+    /** چیدمان آزاد ذخیره‌شده؛ null یعنی قالب استاندارد قدیمی. */
+    val widgetFreePlacement: String? = null,
     val widgetWeatherAlign: WidgetAlign = WidgetAlign.CENTER,
     val widgetWeatherVAlign: WidgetVAlign = WidgetVAlign.TOP,
     /** آیا یک‌بار به‌صورت خودکار پیشنهاد افزودن ویجت داده شده است؟ */
@@ -166,6 +168,7 @@ class SettingsRepository(private val context: Context) {
         val WIDGET_TITLE_SIZE = intPreferencesKey("widget_title_size")
         val WIDGET_WEATHER_SIZE = intPreferencesKey("widget_weather_size")
         val WIDGET_WEATHER_ICON_SIZE = intPreferencesKey("widget_weather_icon_size")
+        val WIDGET_FREE_PLACEMENT = stringPreferencesKey("widget_free_placement")
         val W_WEATHER_ALIGN = stringPreferencesKey("w_weather_align")
         val W_WEATHER_VALIGN = stringPreferencesKey("w_weather_valign")
         val WIDGET_AUTO_PIN = booleanPreferencesKey("widget_auto_pin")
@@ -228,6 +231,7 @@ class SettingsRepository(private val context: Context) {
             widgetTitleSize = (p[Keys.WIDGET_TITLE_SIZE] ?: 15).coerceIn(9, 30),
             widgetWeatherSize = (p[Keys.WIDGET_WEATHER_SIZE] ?: 12).coerceIn(8, 28),
             widgetWeatherIconSize = (p[Keys.WIDGET_WEATHER_ICON_SIZE] ?: 24).coerceIn(12, 48),
+            widgetFreePlacement = p[Keys.WIDGET_FREE_PLACEMENT],
             widgetWeatherAlign = enumOf(p[Keys.W_WEATHER_ALIGN], WidgetAlign.CENTER),
             widgetWeatherVAlign = enumOf(p[Keys.W_WEATHER_VALIGN], WidgetVAlign.TOP),
             widgetAutoPinned = p[Keys.WIDGET_AUTO_PIN] ?: false,
@@ -297,6 +301,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetPalette(v: Palette) = edit { it[Keys.WIDGET_PALETTE] = v.name }
     suspend fun setWidgetTitleSize(v: Int) = edit { it[Keys.WIDGET_TITLE_SIZE] = v.coerceIn(9, 30) }
     suspend fun setWidgetWeatherSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_SIZE] = v.coerceIn(8, 28) }
+    suspend fun setWidgetFreePlacement(v: String) = edit { p ->
+        ir.kharjyar.app.widget.FreeWidgetPlacement.decode(v)?.let { p[Keys.WIDGET_FREE_PLACEMENT] = it.encode() }
+    }
     suspend fun setWidgetWeatherIconSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_ICON_SIZE] = v.coerceIn(12, 48) }
     suspend fun setWidgetWeatherAlign(v: WidgetAlign) = edit { it[Keys.W_WEATHER_ALIGN] = v.name }
     suspend fun setWidgetWeatherVAlign(v: WidgetVAlign) = edit { it[Keys.W_WEATHER_VALIGN] = v.name }
@@ -305,7 +312,7 @@ class SettingsRepository(private val context: Context) {
         p.remove(Keys.W_TITLE_ALIGN); p.remove(Keys.W_VALUES_ALIGN); p.remove(Keys.W_VALUES_VALIGN); p.remove(Keys.W_CLOCK_ALIGN); p.remove(Keys.W_TITLE_VALIGN); p.remove(Keys.W_CLOCK_VALIGN)
         p.remove(Keys.W_WEATHER_ALIGN); p.remove(Keys.W_WEATHER_VALIGN)
         p.remove(Keys.WIDGET_CLOCK); p.remove(Keys.WIDGET_DATES); p.remove(Keys.WIDGET_TITLE); p.remove(Keys.WIDGET_WEATHER); p.remove(Keys.WIDGET_NUMBERS)
-        p.remove(Keys.WIDGET_OPACITY); p.remove(Keys.WIDGET_CLOCK_SIZE); p.remove(Keys.WIDGET_DATE_SIZE); p.remove(Keys.WIDGET_VALUE_SIZE); p.remove(Keys.WIDGET_LABEL_SIZE); p.remove(Keys.WIDGET_TITLE_SIZE); p.remove(Keys.WIDGET_WEATHER_SIZE); p.remove(Keys.WIDGET_WEATHER_ICON_SIZE)
+        p.remove(Keys.WIDGET_OPACITY); p.remove(Keys.WIDGET_CLOCK_SIZE); p.remove(Keys.WIDGET_DATE_SIZE); p.remove(Keys.WIDGET_VALUE_SIZE); p.remove(Keys.WIDGET_LABEL_SIZE); p.remove(Keys.WIDGET_TITLE_SIZE); p.remove(Keys.WIDGET_WEATHER_SIZE); p.remove(Keys.WIDGET_WEATHER_ICON_SIZE); p.remove(Keys.WIDGET_FREE_PLACEMENT)
     }
     suspend fun setWidgetAutoPinned(v: Boolean) = edit { it[Keys.WIDGET_AUTO_PIN] = v }
     suspend fun setSecureScreen(v: Boolean) = edit { it[Keys.SECURE_SCREEN] = v }
@@ -345,7 +352,7 @@ class SettingsRepository(private val context: Context) {
             "widget_opacity" to s.widgetOpacity.toString(), "widget_clock_size" to s.widgetClockSize.toString(), "widget_date_size" to s.widgetDateSize.toString(),
             "widget_value_size" to s.widgetValueSize.toString(), "widget_label_size" to s.widgetLabelSize.toString(), "widget_dates" to s.widgetShowDates.toString(),
             "widget_title" to s.widgetShowTitle.toString(), "widget_weather" to s.widgetShowWeather.toString(), "widget_palette" to s.widgetPalette.name,
-            "widget_title_size" to s.widgetTitleSize.toString(), "widget_weather_size" to s.widgetWeatherSize.toString(), "widget_weather_icon_size" to s.widgetWeatherIconSize.toString(),
+            "widget_title_size" to s.widgetTitleSize.toString(), "widget_weather_size" to s.widgetWeatherSize.toString(), "widget_weather_icon_size" to s.widgetWeatherIconSize.toString(), "widget_free_placement" to (s.widgetFreePlacement ?: ""),
             "w_weather_align" to s.widgetWeatherAlign.name, "w_weather_valign" to s.widgetWeatherVAlign.name, "widget_auto_pin" to s.widgetAutoPinned.toString(),
             "secure_screen" to s.secureScreen.toString(), "digit_style" to s.digitStyle.name, "card_shine" to s.cardShine.toString(),
             "app_font_scale" to s.appFontScale.toString(), "amounts_visible" to s.amountsVisible.toString(), "show_home_summary_card" to s.showHomeSummaryCard.toString(), "bank_fee_percent" to s.bankFeePercent.toString(),
@@ -372,6 +379,10 @@ class SettingsRepository(private val context: Context) {
             else if (map.containsKey("default_account_id")) p.remove(Keys.DEFAULT_ACCOUNT)
             bool("widget_clock",Keys.WIDGET_CLOCK); int("widget_opacity",Keys.WIDGET_OPACITY,0..100); int("widget_clock_size",Keys.WIDGET_CLOCK_SIZE,18..72)
             int("widget_date_size",Keys.WIDGET_DATE_SIZE,8..28); int("widget_value_size",Keys.WIDGET_VALUE_SIZE,9..30); int("widget_label_size",Keys.WIDGET_LABEL_SIZE,7..22)
+            map["widget_free_placement"]?.let { raw ->
+                val placement = ir.kharjyar.app.widget.FreeWidgetPlacement.decode(raw)
+                if (placement == null) p.remove(Keys.WIDGET_FREE_PLACEMENT) else p[Keys.WIDGET_FREE_PLACEMENT] = placement.encode()
+            }
             bool("widget_dates",Keys.WIDGET_DATES); bool("widget_title",Keys.WIDGET_TITLE); bool("widget_weather",Keys.WIDGET_WEATHER)
             enum("widget_palette",Keys.WIDGET_PALETTE,Palette.entries.toTypedArray()); int("widget_title_size",Keys.WIDGET_TITLE_SIZE,9..30); int("widget_weather_size",Keys.WIDGET_WEATHER_SIZE,8..28); int("widget_weather_icon_size",Keys.WIDGET_WEATHER_ICON_SIZE,12..48)
             enum("w_weather_align",Keys.W_WEATHER_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_weather_valign",Keys.W_WEATHER_VALIGN,WidgetVAlign.entries.toTypedArray())
