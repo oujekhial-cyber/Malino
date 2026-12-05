@@ -16,6 +16,7 @@ class VoiceListeningPanelTest {
   var closed = false
   compose.setContent { MaterialTheme { VoiceListeningPanel("در حال گوش دادن…", .5f) { closed = true } } }
   compose.onNodeWithTag("voice-listening-panel").assertExists()
+  compose.onNodeWithTag("voice-neon-wave").assertExists()
   compose.onNodeWithText("در حال گوش دادن…").assertExists()
   compose.onNodeWithContentDescription("بستن تشخیص صوتی").performClick()
   compose.runOnIdle { assertTrue(closed) }

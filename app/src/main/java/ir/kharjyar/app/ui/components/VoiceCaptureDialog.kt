@@ -12,6 +12,7 @@ import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -19,6 +20,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -111,7 +114,7 @@ internal class VoiceRecognitionSession(
         onStatus("در حال تبدیل گفتار…")
         handler.postDelayed(resultTimeout, 10_000L)
     }
-    override fun onRmsChanged(rmsdB: Float) { if (active) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
+    override fun onRmsChanged(rmsdB: Float) { if (active && rmsdB.isFinite()) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
     override fun onResults(results: Bundle?) {
         if (!active) return
         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
@@ -164,8 +167,8 @@ internal fun VoiceListeningPanel(status: String, level: Float, onClose: () -> Un
     val cyan = Color(0xFF00DDFE)
     val violet = Color(0xFF8B30FF)
     val transition = rememberInfiniteTransition(label = "voice-wave")
-    val pulse by transition.animateFloat(initialValue = .2f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "voice-pulse")
+    val phase by transition.animateFloat(initialValue = 0f, targetValue = (2.0 * kotlin.math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "voice-phase")
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).shadow(14.dp, RoundedCornerShape(30.dp))
         .background(Brush.linearGradient(listOf(Color(0xFF03132B), Color(0xFF050B23))), RoundedCornerShape(30.dp))
         .border(2.dp, Brush.linearGradient(listOf(cyan, Color(0xFF147BFF), violet)), RoundedCornerShape(30.dp))
@@ -173,22 +176,17 @@ internal fun VoiceListeningPanel(status: String, level: Float, onClose: () -> Un
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("voice-close")) {
             Icon(Icons.Filled.Close, contentDescription = "بستن تشخیص صوتی", tint = Color.White)
         }
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 46.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(110.dp).shadow(12.dp, CircleShape).background(Color(0xFF061836), CircleShape)
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 46.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(72.dp).shadow(12.dp, CircleShape).background(Color(0xFF061836), CircleShape)
                 .border(5.dp, Brush.linearGradient(listOf(cyan, Color(0xFF306FFF), violet)), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(58.dp))
+                Icon(Icons.Filled.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
             }
             Spacer(Modifier.height(14.dp))
             Text(status, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.height(62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val heights = listOf(.16f,.26f,.4f,.55f,.75f,.52f,.68f,.9f,1f,.82f,.6f,.46f,.7f,.52f,.32f,.18f)
-                heights.forEachIndexed { index, peak ->
-                    val energy = (.23f + .34f * pulse + .43f * level).coerceIn(.2f, 1f)
-                    Box(Modifier.width(7.dp).height((8 + 48 * peak * energy).dp)
-                        .background(Brush.verticalGradient(listOf(if (index < 7) cyan else violet, if (index < 7) Color(0xFF117DFF) else Color(0xFFE123FF))), CircleShape))
-                }
-            }
+            NeonVoiceWave(level = level, phase = phase)
+            Spacer(Modifier.height(10.dp))
             Text("اگر تا ۳ ثانیه صحبت نکنید، برای تلاش دوباره روی میکروفون بزنید.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(5.dp))
             Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
