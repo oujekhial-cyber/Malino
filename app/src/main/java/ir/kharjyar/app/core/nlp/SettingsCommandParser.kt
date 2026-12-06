@@ -28,6 +28,12 @@ object SettingsCommandParser {
  fun parse(text:String):SettingsCommand? {
   val v=Digits.normalizeForMatch(text).replace('‌',' ').replace(Regex("\\s+")," ").trim()
   val change=listOf("کن","بذار","قرار بده","تغییر","عوض","بزرگ","کوچک","بگیر","بساز","اضافه").any(v::contains)
+  // Bare spoken commands apply to the current palette, without selecting a new theme.
+  if(v in setOf("تیره", "تاریک", "حالت شب", "دارک"))return SettingsCommand.Brightness(ThemeMode.DARK)
+  if(v in setOf("روشن", "حالت روز", "لایت"))return SettingsCommand.Brightness(ThemeMode.LIGHT)
+  if(!change && v.startsWith("تم ")) {
+   themeNames.entries.firstOrNull { v.contains(Digits.normalizeForMatch(it.key)) }?.let { return SettingsCommand.Theme(it.value) }
+  }
   if(!change)return null
   if((v.contains("بکاپ")||v.contains("پشتیبان"))&&listOf("بگیر","بساز","تهیه").any(v::contains))return SettingsCommand.Backup
   if(v.contains("دسته بندی")||v.contains("دسته‌بندی")) {
@@ -52,7 +58,7 @@ object SettingsCommandParser {
   if(v.contains("حالت روز")||v.contains("روشن")||v.contains("لایت"))return SettingsCommand.Brightness(ThemeMode.LIGHT)
   if(v.contains("حالت سیستم")||v.contains("خودکار"))return SettingsCommand.Brightness(ThemeMode.SYSTEM)
   if(v.contains("تم")) {
-   themeNames.entries.firstOrNull{v.contains(it.key)}?.let{return SettingsCommand.Theme(it.value)}
+   themeNames.entries.firstOrNull{v.contains(Digits.normalizeForMatch(it.key))}?.let{return SettingsCommand.Theme(it.value)}
    if(v.contains("عوض")||v.contains("تغییر"))return SettingsCommand.Theme(null,random=true)
   }
   return null

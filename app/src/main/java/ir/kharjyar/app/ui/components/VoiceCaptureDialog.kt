@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -48,22 +49,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 internal const val VOICE_SILENCE_TIMEOUT_MS = 5_000L
 
-/** A single, explicitly started session; late callbacks are ignored after cancellation. */
+/** The recognizer may time out early; retry only during the original five-second window. */
 internal class VoiceRecognitionSession(
     private val context: android.content.Context,
     private val onLevel: (Float) -> Unit,
     private val onStatus: (String) -> Unit,
     private val onResult: (String) -> Unit,
-    private val onError: (String) -> Unit
-) : RecognitionListener {
+    private val onError: (String) -> Unit,
+    private val onSilence: () -> Unit
+) {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var active = false
     private var speechStarted = false
-    private val silenceTimeout = Runnable {
-        if (active && !speechStarted) fail("صدایی دریافت نشد؛ برای تلاش دوباره روی میکروفون بزنید.")
-    }
-    private val startupTimeout = Runnable { if (active) fail("سرویس گفتار آماده نشد؛ دوباره تلاش کنید یا تایپ کنید.") }
+    private var firstReady = false
+    private var deadline = 0L
+    private var generation = 0
+    private val silenceTimeout = Runnable { if (active && !speechStarted) { cancel(); onSilence() } }
+    private val startupTimeout = Runnable { if (active && !firstReady) fail("سرویس گفتار آماده نشد؛ دوباره تلاش کنید یا تایپ کنید.") }
     private val resultTimeout = Runnable { if (active) fail("پاسخی دریافت نشد؛ برای تلاش دوباره روی میکروفون بزنید.") }
 
     fun start() {
@@ -71,67 +74,89 @@ internal class VoiceRecognitionSession(
             onError("سرویس تبدیل گفتار به متن در دسترس نیست؛ لطفاً تایپ کنید.")
             return
         }
-        active = true
+        active = true; speechStarted = false; firstReady = false
+        deadline = SystemClock.elapsedRealtime() + VOICE_SILENCE_TIMEOUT_MS
+        handler.postDelayed(startupTimeout, 10_000L)
+        startAttempt()
+    }
+    private fun startAttempt() {
+        if (!active) return
+        val attempt = ++generation
         try {
             val engine = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer = engine
-            engine.setRecognitionListener(this)
+            engine.setRecognitionListener(object : RecognitionListener {
+                private fun valid() = active && attempt == generation
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (!valid()) return
+                    handler.removeCallbacks(startupTimeout)
+                    if (!firstReady) {
+                        firstReady = true
+                        deadline = SystemClock.elapsedRealtime() + VOICE_SILENCE_TIMEOUT_MS
+                        handler.postDelayed(silenceTimeout, VOICE_SILENCE_TIMEOUT_MS)
+                    }
+                    onStatus("فرمان خود را بگویید ...")
+                }
+                override fun onBeginningOfSpeech() {
+                    if (!valid()) return
+                    speechStarted = true
+                    handler.removeCallbacks(silenceTimeout)
+                }
+                override fun onEndOfSpeech() {
+                    if (!valid()) return
+                    handler.removeCallbacks(startupTimeout)
+                    onLevel(0f); onStatus("در حال تبدیل گفتار…")
+                    handler.postDelayed(resultTimeout, 10_000L)
+                }
+                override fun onRmsChanged(rmsdB: Float) { if (valid() && rmsdB.isFinite()) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
+                override fun onResults(results: Bundle?) {
+                    if (!valid()) return
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                    if (text.isNullOrEmpty()) retryOrFinish() else { cancel(); onResult(text) }
+                }
+                override fun onError(error: Int) {
+                    if (!valid()) return
+                    if (error in setOf(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH,
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT) && !speechStarted) {
+                        retryOrFinish(); return
+                    }
+                    fail(when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "دسترسی میکروفون داده نشده است؛ می‌توانید تایپ کنید."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH -> "گفتار شناسایی نشد؛ دوباره تلاش کنید یا تایپ کنید."
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ارتباط سرویس گفتار برقرار نشد؛ دوباره تلاش کنید یا تایپ کنید."
+                        else -> "تشخیص گفتار انجام نشد؛ دوباره تلاش کنید یا تایپ کنید."
+                    })
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, VOICE_SILENCE_TIMEOUT_MS)
             }
-            handler.postDelayed(startupTimeout, 10_000L)
             engine.startListening(intent)
         } catch (_: Exception) { fail("شروع تشخیص گفتار ممکن نشد؛ دوباره تلاش کنید یا تایپ کنید.") }
     }
+    private fun retryOrFinish() {
+        if (!active) return
+        if (speechStarted) { fail("گفتار شناسایی نشد؛ دوباره تلاش کنید یا تایپ کنید."); return }
+        if (!canRetrySilentVoice(speechStarted, SystemClock.elapsedRealtime(), deadline)) { cancel(); onSilence(); return }
+        generation++ // Ignore late events from the previous recognizer.
+        val engine = recognizer; recognizer = null
+        runCatching { engine?.cancel() }; runCatching { engine?.destroy() }
+        onLevel(0f)
+        handler.postDelayed({ if (active && !speechStarted) startAttempt() }, 200L)
+    }
     fun cancel() {
-        active = false
+        active = false; generation++
         handler.removeCallbacksAndMessages(null)
-        val engine = recognizer
-        recognizer = null
-        runCatching { engine?.cancel() }
-        runCatching { engine?.destroy() }
+        val engine = recognizer; recognizer = null
+        runCatching { engine?.cancel() }; runCatching { engine?.destroy() }
     }
     private fun fail(message: String) { if (active) { cancel(); onError(message) } }
-    override fun onReadyForSpeech(params: Bundle?) {
-        if (!active) return
-        handler.removeCallbacks(startupTimeout)
-        onStatus("در حال گوش دادن…")
-        handler.postDelayed(silenceTimeout, VOICE_SILENCE_TIMEOUT_MS)
-    }
-    override fun onBeginningOfSpeech() {
-        if (!active) return
-        speechStarted = true
-        handler.removeCallbacks(silenceTimeout)
-    }
-    override fun onEndOfSpeech() {
-        if (!active) return
-        handler.removeCallbacks(silenceTimeout)
-        handler.removeCallbacks(startupTimeout)
-        onLevel(0f)
-        onStatus("در حال تبدیل گفتار…")
-        handler.postDelayed(resultTimeout, 10_000L)
-    }
-    override fun onRmsChanged(rmsdB: Float) { if (active && rmsdB.isFinite()) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
-    override fun onResults(results: Bundle?) {
-        if (!active) return
-        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-        if (text.isNullOrEmpty()) fail("گفتار شناسایی نشد؛ دوباره تلاش کنید یا تایپ کنید.")
-        else { cancel(); onResult(text) }
-    }
-    override fun onError(error: Int) {
-        fail(when (error) {
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "دسترسی میکروفون داده نشده است؛ می‌توانید تایپ کنید."
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH -> "صدایی شناسایی نشد؛ برای تلاش دوباره روی میکروفون بزنید."
-            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ارتباط سرویس گفتار برقرار نشد؛ دوباره تلاش کنید یا تایپ کنید."
-            else -> "تشخیص گفتار انجام نشد؛ دوباره تلاش کنید یا تایپ کنید."
-        })
-    }
-    override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onPartialResults(partialResults: Bundle?) {}
-    override fun onEvent(eventType: Int, params: Bundle?) {}
 }
 
 @Composable
@@ -144,7 +169,7 @@ internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Uni
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     var status by remember { mutableStateOf("در حال آماده‌سازی…") }
     var level by remember { mutableFloatStateOf(0f) }
-    val session = remember(context) { VoiceRecognitionSession(context, { level = it }, { status = it }, { latestResult(it) }, { latestError(it) }) }
+    val session = remember(context) { VoiceRecognitionSession(context, { level = it }, { status = it }, { latestResult(it) }, { latestError(it) }, { latestDismiss() }) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) granted = true else latestError("دسترسی میکروفون داده نشده است؛ می‌توانید تایپ کنید.")
     }
@@ -164,32 +189,31 @@ internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Uni
 
 @Composable
 internal fun VoiceListeningPanel(status: String, level: Float, onClose: () -> Unit) {
-    val cyan = Color(0xFF00DDFE)
-    val violet = Color(0xFF8B30FF)
+    val skin = ir.kharjyar.app.ui.theme.LocalAppSkin.current
+    val cyan = skin.accent
+    val violet = skin.heroGradient.last()
     val transition = rememberInfiniteTransition(label = "voice-wave")
     val phase by transition.animateFloat(initialValue = 0f, targetValue = (2.0 * kotlin.math.PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "voice-phase")
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).shadow(14.dp, RoundedCornerShape(30.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF03132B), Color(0xFF050B23))), RoundedCornerShape(30.dp))
-        .border(2.dp, Brush.linearGradient(listOf(cyan, Color(0xFF147BFF), violet)), RoundedCornerShape(30.dp))
+        .background(Brush.linearGradient(listOf(skin.dialogColor, skin.cardColor)), RoundedCornerShape(30.dp))
+        .border(2.dp, Brush.linearGradient(listOf(cyan, skin.accent, violet)), RoundedCornerShape(30.dp))
         .testTag("voice-listening-panel")) {
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("voice-close")) {
-            Icon(Icons.Filled.Close, contentDescription = "بستن تشخیص صوتی", tint = Color.White)
+            Icon(Icons.Filled.Close, contentDescription = "بستن تشخیص صوتی", tint = skin.onBackdrop)
         }
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 46.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(72.dp).shadow(12.dp, CircleShape).background(Color(0xFF061836), CircleShape)
-                .border(5.dp, Brush.linearGradient(listOf(cyan, Color(0xFF306FFF), violet)), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+            Box(Modifier.size(72.dp).shadow(12.dp, CircleShape).background(skin.cardColor, CircleShape)
+                .border(5.dp, Brush.linearGradient(listOf(cyan, skin.accent, violet)), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Mic, contentDescription = null, tint = skin.onBackdrop, modifier = Modifier.size(40.dp))
             }
             Spacer(Modifier.height(14.dp))
-            Text(status, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text(status, color = skin.onBackdrop, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             NeonVoiceWave(level = level, phase = phase)
             Spacer(Modifier.height(10.dp))
-            Text("اگر تا ۵ ثانیه صحبت نکنید، برای تلاش دوباره روی میکروفون بزنید.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(5.dp))
-            Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = Color(0xFFBBD1F5), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
 }

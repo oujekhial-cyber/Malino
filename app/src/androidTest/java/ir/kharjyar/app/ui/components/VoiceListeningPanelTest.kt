@@ -14,10 +14,10 @@ class VoiceListeningPanelTest {
  @get:Rule val compose = createComposeRule()
  @Test fun listeningPanelHasStatusAndCanBeClosed() {
   var closed = false
-  compose.setContent { MaterialTheme { VoiceListeningPanel("در حال گوش دادن…", .5f) { closed = true } } }
+  compose.setContent { MaterialTheme { VoiceListeningPanel("فرمان خود را بگویید ...", .5f) { closed = true } } }
   compose.onNodeWithTag("voice-listening-panel").assertExists()
   compose.onNodeWithTag("voice-neon-wave").assertExists()
-  compose.onNodeWithText("در حال گوش دادن…").assertExists()
+  compose.onNodeWithText("فرمان خود را بگویید ...").assertExists()
   compose.onNodeWithContentDescription("بستن تشخیص صوتی").performClick()
   compose.runOnIdle { assertTrue(closed) }
  }
