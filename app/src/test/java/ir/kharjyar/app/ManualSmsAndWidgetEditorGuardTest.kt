@@ -24,10 +24,11 @@ class ManualSmsAndWidgetEditorGuardTest {
 
     @Test fun `widget editor drags elements on preview and has independent visibility controls`() {
         val screen = File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
-        val preview = File("src/main/java/ir/kharjyar/app/ui/components/WidgetPreview.kt").readText()
-        assertTrue(preview.contains("detectDragGestures"))
-        assertTrue(screen.contains("setWidgetTitleAlign"))
-        assertTrue(screen.contains("setWidgetClockVAlign"))
+        val editor = File("src/main/java/ir/kharjyar/app/ui/components/FreeWidgetEditor.kt").readText()
+        assertTrue(editor.contains("detectDragGesturesAfterLongPress"))
+        assertTrue(screen.contains("FreeWidgetEditor(draft"))
+        assertTrue(screen.contains("setWidgetFreePlacement(draft.encode())"))
+        assertTrue(screen.contains("resetWidgetPlacement()"))
         assertTrue(screen.contains("setWidgetShowTitle"))
         assertTrue(screen.contains("setWidgetShowClock"))
         assertTrue(screen.contains("setWidgetShowDates"))

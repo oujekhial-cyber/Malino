@@ -15,6 +15,6 @@ class AppAndWidgetThemeSeparationGuardTest {
  }
  @Test fun `fresh startup defaults are light sakura and sakura split`() {
   val prefs=File("src/main/java/ir/kharjyar/app/data/prefs/SettingsRepository.kt").readText()
-  listOf("themeMode: ThemeMode = ThemeMode.LIGHT","palette: Palette = Palette.SAKURA","widgetPalette: Palette = Palette.SAKURA","widgetLayout: WidgetLayout = WidgetLayout.SPLIT","ThemeMode.LIGHT)","Palette.SAKURA)","WidgetLayout.SPLIT)").forEach{assertTrue(it,prefs.contains(it))}
+  listOf("themeMode: ThemeMode = ThemeMode.LIGHT","palette: Palette = Palette.SAKURA","widgetPalette: Palette = Palette.SAKURA","widgetLayout: WidgetLayout = WidgetLayout.SPLIT","ThemeMode.LIGHT)","Palette.SAKURA)","widgetLayout = WidgetLayout.SPLIT").forEach{assertTrue(it,prefs.contains(it))}
  }
 }
