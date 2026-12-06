@@ -9,10 +9,13 @@ class WidgetTouchPlacementAndLinesGuardTest {
   val settings=File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
   val editor=File("src/main/java/ir/kharjyar/app/ui/components/FreeWidgetEditor.kt").readText()
   val widget=File("src/main/java/ir/kharjyar/app/widget/KharjYarWidget.kt").readText()
+  assertTrue(settings.indexOf("WidgetCard(\"ظاهر ویجت\")") < settings.indexOf("WidgetCard(\"چیدمان لمسی ویجت\")"))
   assertTrue(settings.contains("FreeWidgetEditor(draft") && settings.contains("setWidgetFreePlacement(draft.encode())"))
   assertTrue(editor.contains("detectDragGesturesAfterLongPress") && editor.contains("absoluteOffset"))
   assertTrue(editor.contains("point.x + delta.x / canvasSize.width"))
   assertTrue(widget.contains("R.layout.w_free") && widget.contains("applyFreePlacement"))
+  assertTrue(editor.contains("onSizeChanged { measured[part] = it }") && editor.contains("FreeWidgetPart.VALUE2"))
+  assertTrue(widget.contains("view.measuredWidth") && widget.contains("applyRowIconSizes"))
   assertTrue(widget.contains("OPTION_APPWIDGET_MIN_WIDTH") && widget.contains("OPTION_APPWIDGET_MAX_HEIGHT"))
  }
 }

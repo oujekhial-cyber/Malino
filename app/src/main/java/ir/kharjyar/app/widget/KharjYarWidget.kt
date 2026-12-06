@@ -159,7 +159,7 @@ object WidgetRenderer {
 
         applyBackground(context, views, skin, settings.widgetOpacity, settings.widgetLayout)
         applyColors(views, skin, settings.widgetLayout)
-        applyRowIcons(views, lines, skin)
+        applyRowIcons(views, lines, skin, freePlacement != null)
         applyTexts(views, lines, persianDate, showNumbers, hideNumbers)
         views.setTextViewText(R.id.w_title, "خرج‌یار")
         views.setTextViewText(R.id.w_weather, weather?.let { "${it.city}  ${it.temperature}" } ?: "")
@@ -174,8 +174,9 @@ object WidgetRenderer {
         }
         views.setImageViewBitmap(R.id.w_weather_icon, weatherIconBitmap(context, weatherIcon, settings.widgetWeatherIconSize))
         applyOptions(views, settings)
+        applyRowIconSizes(views, settings, freePlacement != null)
         if (freePlacement != null) {
-            applyFreePlacement(views, freePlacement, widthDp, heightDp)
+            applyFreePlacement(context, views, freePlacement, widthDp, heightDp)
             applyFreeClickTargets(context, views)
         }
         applyClickTargets(context, views)
@@ -183,15 +184,38 @@ object WidgetRenderer {
         return views
     }
 
-    internal fun applyFreePlacement(views: RemoteViews, placement: FreeWidgetPlacement, widthDp: Float, heightDp: Float) {
-        val ids = mapOf(FreeWidgetPart.TITLE to R.id.w_app_area, FreeWidgetPart.CLOCK to R.id.w_clock_area,
-            FreeWidgetPart.DATES to R.id.w_dates_area, FreeWidgetPart.WEATHER to R.id.w_weather_group,
-            FreeWidgetPart.VALUES to R.id.w_values_area, FreeWidgetPart.REFRESH to R.id.w_refresh)
+    private val freePartIds = mapOf(FreeWidgetPart.TITLE to R.id.w_app_area, FreeWidgetPart.CLOCK to R.id.w_clock_area,
+        FreeWidgetPart.DATES to R.id.w_dates_area, FreeWidgetPart.WEATHER to R.id.w_weather_group,
+        FreeWidgetPart.VALUES to R.id.w_row_1, FreeWidgetPart.VALUE2 to R.id.w_row_2,
+        FreeWidgetPart.VALUE3 to R.id.w_row_3, FreeWidgetPart.REFRESH to R.id.w_refresh)
+
+    /** Measure the actual RemoteViews content before placing it, including current values and font scale. */
+    internal suspend fun applyFreePlacement(context: Context, views: RemoteViews, placement: FreeWidgetPlacement, widthDp: Float, heightDp: Float) {
         val w = widthDp.coerceIn(100f, 1000f); val h = heightDp.coerceIn(60f, 1000f)
-        for ((part, id) in ids) {
-            val point = placement.points.getValue(part)
-            views.setViewLayoutWidth(id, w * part.width, TypedValue.COMPLEX_UNIT_DIP)
-            views.setViewLayoutHeight(id, h * part.height, TypedValue.COMPLEX_UNIT_DIP)
+        val sizes = kotlinx.coroutines.withContext(Dispatchers.Main) {
+            val parent = android.widget.FrameLayout(context)
+            val inflated = views.apply(context, parent)
+            val density = context.resources.displayMetrics.density
+            val widthPx = (w * density).toInt().coerceAtLeast(1)
+            val heightPx = (h * density).toInt().coerceAtLeast(1)
+            inflated.measure(android.view.View.MeasureSpec.makeMeasureSpec(widthPx, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(heightPx, android.view.View.MeasureSpec.EXACTLY))
+            freePartIds.mapNotNull { (part, id) ->
+                val view = inflated.findViewById<android.view.View>(id)
+                if (view == null || view.visibility == android.view.View.GONE || view.measuredWidth == 0 || view.measuredHeight == 0) null
+                else part to FreeSize((view.measuredWidth + 2f) / widthPx, (view.measuredHeight + 2f) / heightPx)
+            }.toMap()
+        }
+        val fitted = placement.fit(sizes)
+        if (fitted == null) {
+            // Do not draw overlapping financial figures when the launcher is too small.
+            freePartIds.values.forEach { views.setViewVisibility(it, android.view.View.GONE) }
+            views.setViewVisibility(R.id.w_too_small, android.view.View.VISIBLE)
+            return
+        }
+        views.setViewVisibility(R.id.w_too_small, android.view.View.GONE)
+        for ((part, id) in freePartIds) {
+            val point = fitted.points.getValue(part)
             views.setViewLayoutMargin(id, RemoteViews.MARGIN_LEFT, w * point.x, TypedValue.COMPLEX_UNIT_DIP)
             views.setViewLayoutMargin(id, RemoteViews.MARGIN_TOP, h * point.y, TypedValue.COMPLEX_UNIT_DIP)
         }
@@ -200,7 +224,22 @@ object WidgetRenderer {
     private fun applyFreeClickTargets(context: Context, views: RemoteViews) {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pending = PendingIntent.getActivity(context, REQ_APP, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        listOf(R.id.w_dates_area, R.id.w_values_area, R.id.w_weather_group).forEach { views.setOnClickPendingIntent(it, pending) }
+        listOf(R.id.w_dates_area, R.id.w_row_1, R.id.w_row_2, R.id.w_row_3, R.id.w_weather_group, R.id.w_too_small).forEach { views.setOnClickPendingIntent(it, pending) }
+    }
+
+    /** Keep each financial icon in proportion to the larger of its label and amount. */
+    private fun applyRowIconSizes(views: RemoteViews, settings: ir.kharjyar.app.data.prefs.AppSettings, free: Boolean) {
+        val size = maxOf(settings.widgetLabelSize, settings.widgetValueSize).toFloat()
+        val boxes = if (free) listOf(R.id.w_icon_box_1, R.id.w_icon_box_2, R.id.w_icon_box_3) else listOf(R.id.w_icon_box_1, R.id.w_icon_box_2)
+        val icons = if (free) listOf(R.id.w_icon_1, R.id.w_icon_2, R.id.w_icon_3) else listOf(R.id.w_icon_1, R.id.w_icon_2)
+        boxes.forEach { id ->
+            views.setViewLayoutWidth(id, size * 1.5f, TypedValue.COMPLEX_UNIT_SP)
+            views.setViewLayoutHeight(id, size * 1.5f, TypedValue.COMPLEX_UNIT_SP)
+        }
+        icons.forEach { id ->
+            views.setViewLayoutWidth(id, size, TypedValue.COMPLEX_UNIT_SP)
+            views.setViewLayoutHeight(id, size, TypedValue.COMPLEX_UNIT_SP)
+        }
     }
 
     /**
@@ -310,8 +349,8 @@ object WidgetRenderer {
      * آیکون هر ردیف بر اساس واریز/برداشت بودن همان ردیف.
      * قالب‌ها فقط برای دو ردیف اول آیکون دارند.
      */
-    private fun applyRowIcons(views: RemoteViews, lines: List<WidgetLine>, skin: AppSkin) {
-        val iconIds = listOf(R.id.w_icon_1, R.id.w_icon_2)
+    private fun applyRowIcons(views: RemoteViews, lines: List<WidgetLine>, skin: AppSkin, free: Boolean) {
+        val iconIds = if (free) listOf(R.id.w_icon_1, R.id.w_icon_2, R.id.w_icon_3) else listOf(R.id.w_icon_1, R.id.w_icon_2)
         iconIds.forEachIndexed { i, id ->
             when (lines.getOrNull(i)?.income) {
                 true -> {

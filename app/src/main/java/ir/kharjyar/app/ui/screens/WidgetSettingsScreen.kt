@@ -41,24 +41,25 @@ private val positions=listOf(
  fun size():Int=when(element){WidgetElement.TITLE->settings.widgetTitleSize;WidgetElement.CLOCK->settings.widgetClockSize;WidgetElement.DATES->settings.widgetDateSize;WidgetElement.WEATHER_ICON->settings.widgetWeatherIconSize;WidgetElement.VALUES->settings.widgetValueSize;WidgetElement.LABELS->settings.widgetLabelSize}
  fun setSize(v:Int){val selected=element;apply{when(selected){WidgetElement.TITLE->viewModel.settingsRepo.setWidgetTitleSize(v);WidgetElement.CLOCK->viewModel.settingsRepo.setWidgetClockSize(v);WidgetElement.DATES->viewModel.settingsRepo.setWidgetDateSize(v);WidgetElement.WEATHER_ICON->viewModel.settingsRepo.setWidgetWeatherIconSize(v);WidgetElement.VALUES->viewModel.settingsRepo.setWidgetValueSize(v);WidgetElement.LABELS->viewModel.settingsRepo.setWidgetLabelSize(v)}}}
  var draft by remember(settings.widgetFreePlacement) { mutableStateOf(FreeWidgetPlacement.decode(settings.widgetFreePlacement) ?: FreeWidgetPlacement.default) }
+ var layoutFits by remember { mutableStateOf(false) }
  var savingLayout by remember { mutableStateOf(false) }; var layoutMessage by remember { mutableStateOf<String?>(null) }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-  WidgetCard("چیدمان لمسی ویجت"){
-   Text("هر جزء را نگه دارید و با انگشت بکشید. اگر روی جزء دیگری رها شود، به جای قبلی برمی‌گردد. پس از چیدمان، دکمه ذخیره را بزنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-   FreeWidgetEditor(draft, settings) { draft = it; layoutMessage = null }
-   Text("پیش‌نمایش نمونه است؛ در ویجت کوچک یا با فونت بزرگ ممکن است محتوای بعضی قسمت‌ها بریده شود. برای فضای بیشتر ویجت را بزرگ‌تر کنید.",style=MaterialTheme.typography.bodySmall)
-   Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-    Button(onClick={ if(!savingLayout) scope.launch { savingLayout=true; layoutMessage=null; try { viewModel.settingsRepo.setWidgetFreePlacement(draft.encode()); layoutMessage=if(WidgetUpdater.updateNow(context)) "چیدمان ذخیره شد." else "چیدمان ذخیره شد؛ بروزرسانی ویجت انجام نشد." } catch (_: Exception) { layoutMessage="ذخیره چیدمان انجام نشد." } finally { savingLayout=false } } }, modifier=Modifier.weight(1f), enabled=!savingLayout) { Text("ذخیره چیدمان") }
-    OutlinedButton(onClick={draft=FreeWidgetPlacement.default;layoutMessage=null},enabled=!savingLayout) { Text("چیدمان اولیه") }
-   }
-   layoutMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
-  }
   WidgetCard("ظاهر ویجت"){
    ComboBox("تم ویجت",Palette.entries.toList(),settings.widgetPalette,{apply{viewModel.settingsRepo.setWidgetPalette(it)}},labelOf={ir.kharjyar.app.ui.theme.skinOf(it).title})
    if(settings.widgetFreePlacement != null) Text("در چیدمان آزاد، موقعیت اجزا از پیش‌نمایش ذخیره‌شده گرفته می‌شود؛ قالب بر ظاهر پس‌زمینه اثر دارد.",style=MaterialTheme.typography.bodySmall)
    ComboBox("قالب",WidgetLayout.entries.toList(),settings.widgetLayout,{apply{viewModel.settingsRepo.setWidgetLayout(it)}},labelOf={widgetLayoutLabel(it)})
    ComboBox("محتوا",WidgetContent.entries.toList(),settings.widgetContent,{apply{viewModel.settingsRepo.setWidgetContent(it)}},labelOf={widgetContentLabel(it)})
    LabeledSlider("شفافیت",settings.widgetOpacity,0..100,{apply{viewModel.settingsRepo.setWidgetOpacity(it)}},"٪")
+  }
+  WidgetCard("چیدمان لمسی ویجت"){
+   Text("هر جزء را نگه دارید و با انگشت بکشید. اگر روی جزء دیگری رها شود، به جای قبلی برمی‌گردد. پس از چیدمان، دکمه ذخیره را بزنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   FreeWidgetEditor(draft, settings, onFitChanged={layoutFits=it}) { draft = it; layoutMessage = null }
+   Text(if(layoutFits) "هر ردیف مالی جداگانه جابه‌جا می‌شود. اندازه کادر با محتوای آن هماهنگ است." else "فضا کافی نیست؛ اندازه متن را کوچک‌تر یا ویجت را بزرگ‌تر کنید.",style=MaterialTheme.typography.bodySmall)
+   Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Button(onClick={ if(!savingLayout) scope.launch { savingLayout=true; layoutMessage=null; try { viewModel.settingsRepo.setWidgetFreePlacement(draft.encode()); layoutMessage=if(WidgetUpdater.updateNow(context)) "چیدمان ذخیره شد." else "چیدمان ذخیره شد؛ بروزرسانی ویجت انجام نشد." } catch (_: Exception) { layoutMessage="ذخیره چیدمان انجام نشد." } finally { savingLayout=false } } }, modifier=Modifier.weight(1f), enabled=!savingLayout && layoutFits) { Text("ذخیره چیدمان") }
+    OutlinedButton(onClick={draft=FreeWidgetPlacement.default;layoutMessage=null},enabled=!savingLayout) { Text("چیدمان اولیه") }
+   }
+   layoutMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
   }
   WidgetCard("تنظیم جزء انتخابی"){
    ComboBox("جزء ویجت",WidgetElement.entries.toList(),element,{element=it},labelOf={it.label})
