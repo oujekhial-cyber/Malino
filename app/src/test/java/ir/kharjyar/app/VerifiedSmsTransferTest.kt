@@ -5,6 +5,7 @@ import ir.kharjyar.app.core.transfer.VerifiedSmsTransfer
 import ir.kharjyar.app.data.db.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class VerifiedSmsTransferTest {
     private fun row(id:Long, account:Long, direction:Int, ref:String="123456789", body:String="انتقال وجه", amount:Long=500_000, time:Long=1_000_000, status:Int=TxStatus.PENDING, edited:Boolean=false, nature:Int=TxNature.UNKNOWN, safe:Boolean=true) =
@@ -38,4 +39,13 @@ class VerifiedSmsTransferTest {
         assertNull(VerifiedSmsTransfer.match(1,listOf(out,row(2,20,0,amount=500_001))))
         assertNull(VerifiedSmsTransfer.match(1,listOf(out,row(2,20,0,time=1_000_000+VerifiedSmsTransfer.WINDOW_MS+1))))
     }
+    @Test fun unmatchedDraftRequiresExplicitFlowChoice() {
+        val screen=File("src/main/java/ir/kharjyar/app/ui/screens/TransactionEditScreen.kt").readText()
+        val form=File("src/main/java/ir/kharjyar/app/ui/screens/TxForm.kt").readText()
+        assertTrue(screen.contains("nature = t.nature"))
+        assertTrue(screen.contains("nature == 0 -> error"))
+        assertTrue(form.contains("انتخاب کنید — نیاز به بررسی"))
+        assertTrue(screen.contains("پیش از تأیید بررسی کنید"))
+    }
+
 }
