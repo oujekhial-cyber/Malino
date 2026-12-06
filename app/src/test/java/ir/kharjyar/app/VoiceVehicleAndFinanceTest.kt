@@ -24,6 +24,9 @@ class VoiceVehicleAndFinanceTest {
         assertEquals(emptyList<Long>(),chosen("جریمه پارس تیوفایو پلاک 56 میم 673 ایران 73 چقدره"))
         assertEquals(emptyList<Long>(),chosen("جریمه پارس پلاک 56 سین 673 ایران 99 چقدره"))
         assertEquals(emptyList<Long>(),chosen("جریمه پارس پلاک 56 سین چقدره"))
+        assertEquals(emptyList<Long>(),chosen("جریمه پارس 56 سین 673 ایران چهل چقدره"))
+        val alif=VehicleEntity(id=9,title="ماشین",plate="12الف345ایران11")
+        assertEquals(listOf(9L),SpokenVehicleMatcher.candidates("جریمه ۱۲ الف ۳۴۵ ایران ۱۱ چنده",listOf(alif)).map{it.id})
     }
     @Test fun namesDisambiguateWithoutInventingAnotherVehicle() {
         assertEquals(listOf(1L),chosen("جریمه ماشین پارس تیوفایو چقدره"))
@@ -47,6 +50,7 @@ class VoiceVehicleAndFinanceTest {
         assertTrue(VoiceAccountQuery.resolve("موجودی حساب ملی چنده",listOf(a,b)) is VoiceAccountMatch.Ambiguous)
         assertEquals(a,(VoiceAccountQuery.resolve("هزینه این ماه حساب ملی شخصی چقدره",listOf(a,b)) as VoiceAccountMatch.Selected).account)
         assertTrue(VoiceAccountQuery.resolve("موجودی حساب ملت چنده",listOf(a)) is VoiceAccountMatch.NotFound)
+        assertEquals(a,(VoiceAccountQuery.resolve("هزینه های این ماه حسابم چقدره",listOf(a)) as VoiceAccountMatch.Selected).account)
         fun tx(id:Long,account:Long,nature:Int,amount:Long,at:Long=50,status:Int=TxStatus.CONFIRMED,deleted:Long?=null)=
             TransactionEntity(id=id,accountId=account,amountRial=amount,direction=TxDirection.DEPOSIT,nature=nature,occurredAt=at,recordedAt=at,status=status,deletedAt=deleted)
         val items=listOf(tx(1,1,TxNature.INCOME,300),tx(2,1,TxNature.EXPENSE,100),tx(3,1,TxNature.TRANSFER,900),

@@ -13,7 +13,7 @@ sealed interface VoiceAccountMatch {
 }
 data class VoiceMonthlyTotals(val incomeRial:Long,val expenseRial:Long,val pendingCount:Int)
 object VoiceAccountQuery {
-    private val generic=setOf("مانده","موجودی","حساب","حسابم","حسابهای","حسابها","من","خودم","چقدره","چقده","چقدر","چنده","چند","است","هست","بگو","بده","نمایش","نشون","نشان","ایا","لطفا","رو","را","الان","امروز","این","ماه","ماهانه","جاری","فعلی","هزینه","هزینهها","هزینههای","خرج","خرجها","مخارج","درامد","درامدها","درامدهای","جمع","مجموع","چقدراست","بانک")
+    private val generic=setOf("مانده","موجودی","حساب","حسابم","حسابهای","حسابها","های","ها","من","خودم","چقدره","چقده","چقدر","چنده","چند","است","هست","بگو","بده","نمایش","نشون","نشان","ایا","لطفا","رو","را","الان","امروز","این","ماه","ماهانه","جاری","فعلی","هزینه","هزینهها","هزینههای","خرج","خرجها","مخارج","درامد","درامدها","درامدهای","جمع","مجموع","چقدراست","بانک")
     private fun normalize(s:String)=Digits.normalizeForMatch(s).lowercase().replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
     private fun containsPhrase(text:String, phrase:String):Boolean = phrase.length>=2 &&
         Regex("(?:^| )"+Regex.escape(phrase)+"(?: |$)").containsMatchIn(text)

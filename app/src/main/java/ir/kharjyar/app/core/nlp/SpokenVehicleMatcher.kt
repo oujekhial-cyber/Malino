@@ -84,7 +84,8 @@ object SpokenVehicleMatcher {
         "استعلام","مجموع","جمع","ایا","لطفا","برای","رو","را","های","الان","امروز","پژو","ایران")
     fun candidates(text:String, vehicles:List<VehicleEntity>):List<VehicleEntity> {
         val spokenPlate=plate(text)
-        val hasPlateMarker="پلاک" in Digits.normalizeForMatch(text)
+        val normalized=Digits.normalizeForMatch(text)
+        val hasPlateMarker="پلاک" in normalized || Regex("\\d{2}\\s*(?:سین|میم|شین|عین|قاف|لام|نون|گاف|کاف|صاد|الف|[بسمن])(?:\\s|\\d|$)").containsMatchIn(normalized)
         if(hasPlateMarker && spokenPlate==null) return emptyList()
         val plateMatches=if(spokenPlate==null) vehicles else vehicles.filter { v ->
             IranianPlateMatcher.extract(v.plate)?.let(spokenPlate::matches)==true

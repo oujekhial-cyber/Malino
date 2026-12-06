@@ -199,7 +199,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                             VoiceResultRow("آبشده نقدی",rates["MELTED"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر مثقال")
                         )
                         val fetchedAt=PersianDate.formatDateTime(System.currentTimeMillis())
-                        dialogContent=VoiceResultContent(title, rows=rows, footnote="منبع: TGJU؛ زمان دریافت: $fetchedAt. نرخ ناموجود حدس زده نمی‌شود؛ زمان آخرین معامله بازار ممکن است متفاوت باشد.")
+                        dialogContent=VoiceResultContent(title, rows=rows, footnote="منبع: TGJU؛ زمان تلاش برای دریافت: $fetchedAt. نرخ ناموجود حدس زده نمی‌شود؛ زمان آخرین معامله بازار ممکن است متفاوت باشد.")
                         val phrase=Digits.normalizeForMatch(commandText)
                         val (selectedCode,selectedLabel,selectedUnit)=when {
                             "24" in phrase || "بیست و چهار" in phrase -> Triple("GOLD24","طلای ۲۴ عیار","گرم")
