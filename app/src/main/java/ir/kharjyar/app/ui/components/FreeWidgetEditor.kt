@@ -2,10 +2,15 @@ package ir.kharjyar.app.ui.components
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -46,7 +52,7 @@ import kotlin.math.roundToInt
 
 /** Measured content bounds are both the drag handles and the collision rectangles. */
 @Composable
-fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFitChanged: (Boolean) -> Unit, onChanged: (FreeWidgetPlacement) -> Unit) {
+fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFitChanged: (Boolean) -> Unit, selected: FreeWidgetPart? = null, onSelect: (FreeWidgetPart, Boolean) -> Unit = { _, _ -> }, onReflow: ((FreeWidgetPlacement) -> Unit)? = null, onChanged: (FreeWidgetPlacement) -> Unit) {
     val skin = LocalAppSkin.current
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val measured = remember { mutableStateMapOf<FreeWidgetPart, IntSize>() }
@@ -68,15 +74,23 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFi
     val fitted = if (ready) placement.fit(sizes) else null
     LaunchedEffect(ready, fitted, placement) {
         onFitChanged(ready && fitted != null)
-        if (fitted != null && fitted != placement) onChanged(fitted)
+        if (fitted != null && fitted != placement) (onReflow ?: onChanged)(fitted)
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().aspectRatio(250f / 110f)
+            Modifier.fillMaxWidth().heightIn(min = 230.dp).aspectRatio(1.45f, matchHeightConstraintsFirst = true)
                 .clip(RoundedCornerShape(20.dp)).background(skin.cardColor.copy(alpha = (settings.widgetOpacity / 100f).coerceAtLeast(.3f)))
                 .border(1.dp, skin.accent.copy(alpha = .6f), RoundedCornerShape(20.dp))
                 .onSizeChanged { canvasSize = it }
         ) {
+            Canvas(Modifier.matchParentSize()) {
+                val gap = 12.dp.toPx()
+                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 4.dp.toPx()))
+                var x = gap
+                while (x < size.width) { drawLine(skin.onBackdrop.copy(alpha = .10f), Offset(x, 0f), Offset(x, size.height), strokeWidth = .5.dp.toPx(), pathEffect = dash); x += gap }
+                var y = gap
+                while (y < size.height) { drawLine(skin.onBackdrop.copy(alpha = .10f), Offset(0f, y), Offset(size.width, y), strokeWidth = .5.dp.toPx(), pathEffect = dash); y += gap }
+            }
             parts.forEach { part ->
                 val point = placement.points.getValue(part)
                 var delta by remember(part) { mutableStateOf(Offset.Zero) }
@@ -89,11 +103,20 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFi
                     Modifier.absoluteOffset { IntOffset((point.x * canvasSize.width + delta.x).roundToInt(), (point.y * canvasSize.height + delta.y).roundToInt()) }
                         .onSizeChanged { measured[part] = it }
                         .background(if (invalid) Color.Red.copy(alpha = .18f) else if (dragging) skin.accent.copy(alpha = .18f) else Color.Transparent)
-                        .border(if (dragging) 1.5.dp else .5.dp, if (invalid) Color.Red else skin.accent.copy(alpha = .55f), RoundedCornerShape(3.dp))
+                        .border(if (dragging || part == selected) 1.5.dp else .5.dp, if (invalid) Color.Red else skin.accent.copy(alpha = if (part == selected) .85f else .3f), RoundedCornerShape(3.dp))
                         .testTag("widget-part-${part.name}")
+                        .pointerInput(part) {
+                            // Observe the touch without consuming it: long-press dragging and scrolling
+                            // must remain available, and child labels can refine the selection on tap.
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                onSelect(part, false)
+                                waitForUpOrCancellation()
+                            }
+                        }
                         .pointerInput(part, placement, canvasSize, sizes) {
                             detectDragGesturesAfterLongPress(
-                                onDragStart = { returnJob?.cancel(); dragging = true; delta = Offset.Zero },
+                                onDragStart = { onSelect(part, false); returnJob?.cancel(); dragging = true; delta = Offset.Zero },
                                 onDragCancel = { delta = Offset.Zero; dragging = false },
                                 onDragEnd = {
                                     val result = if (ready) placement.move(part, point.x + delta.x / canvasSize.width, point.y + delta.y / canvasSize.height, sizes) else placement
@@ -106,13 +129,13 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFi
                             ) { change, amount -> change.consume(); delta += amount }
                         },
                     contentAlignment = Alignment.Center
-                ) { FreePartContent(part, settings) }
+                ) { FreePartContent(part, settings, onSelect) }
             }
         }
     }
 }
 
-@Composable private fun FreePartContent(part: FreeWidgetPart, settings: AppSettings) {
+@Composable private fun FreePartContent(part: FreeWidgetPart, settings: AppSettings, onSelect: (FreeWidgetPart, Boolean) -> Unit) {
     val skin = LocalAppSkin.current
     when (part) {
         FreeWidgetPart.TITLE -> Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,9 +165,17 @@ fun FreeWidgetEditor(placement: FreeWidgetPlacement, settings: AppSettings, onFi
                             modifier = Modifier.size(iconSize.dp))
                     }
                     Spacer(Modifier.width(4.dp))
-                    Text(label, color = skin.onBackdrop, fontSize = settings.widgetLabelSize.sp, maxLines = 1)
+                    Text(label, modifier = Modifier.clickable { onSelect(part, true) }, color = skin.onBackdrop, fontSize = settings.widgetLabelSize.sp, maxLines = 1)
                     Spacer(Modifier.width(4.dp))
-                    Text(value, color = skin.bigNumberColor, fontSize = settings.widgetValueSize.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(value, modifier = Modifier.pointerInput(part) {
+                            // Observe the touch without consuming it: long-press dragging and scrolling
+                            // must remain available, and child labels can refine the selection on tap.
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                onSelect(part, false)
+                                waitForUpOrCancellation()
+                            }
+                        }, color = skin.bigNumberColor, fontSize = settings.widgetValueSize.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }

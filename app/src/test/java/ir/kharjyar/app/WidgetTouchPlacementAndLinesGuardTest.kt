@@ -17,5 +17,9 @@ class WidgetTouchPlacementAndLinesGuardTest {
   assertTrue(editor.contains("onSizeChanged { measured[part] = it }") && editor.contains("FreeWidgetPart.VALUE2"))
   assertTrue(widget.contains("view.measuredWidth") && widget.contains("applyRowIconSizes"))
   assertTrue(widget.contains("OPTION_APPWIDGET_MIN_WIDTH") && widget.contains("OPTION_APPWIDGET_MAX_HEIGHT"))
+  assertTrue(editor.contains("awaitFirstDown(requireUnconsumed = false)") && editor.contains("onSelect(part, true)"))
+  assertTrue(editor.contains("PathEffect.dashPathEffect") && editor.contains("heightIn(min = 230.dp)"))
+  assertTrue(settings.contains("onReflow={draft=it}"))
+  assertTrue(settings.contains("if(weatherOpen) AlertDialog"))
  }
 }

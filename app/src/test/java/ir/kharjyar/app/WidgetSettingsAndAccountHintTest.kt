@@ -18,9 +18,9 @@ class WidgetSettingsAndAccountHintTest {
   val r=Extractor.autoExtract("برداشت از حساب 2404.306.5918267.1 مبلغ 1,000,000 ریال مانده 2,000,000")
   assertEquals("2404.306.5918267.1",r.accountIdHint)
  }
- @Test fun `widget editor uses one selected element size and position control`() {
+ @Test fun `widget editor selects elements by touch instead of a separate card`() {
   val s=File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
-  assertTrue(s.contains("جزء ویجت"));assertTrue(s.contains("جای قرارگیری"));assertTrue(s.contains("بازنشانی تنظیمات ویجت"));assertTrue(s.contains("تم ویجت"))
+  assertFalse(s.contains("تنظیم جزء انتخابی")); assertFalse(s.contains("ComboBox(\"جزء ویجت\"")); assertTrue(s.contains("onSelect={part, label ->")); assertTrue(s.contains("sizeRange()")); assertTrue(s.contains("بازنشانی تنظیمات ویجت")); assertTrue(s.contains("قالب رنگی ویجت"))
  }
  @Test fun `weather has graphical view under date controls`() {
   val renderer=File("src/main/java/ir/kharjyar/app/widget/KharjYarWidget.kt").readText()

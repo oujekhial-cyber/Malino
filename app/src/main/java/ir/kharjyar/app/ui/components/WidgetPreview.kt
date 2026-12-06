@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import ir.kharjyar.app.R
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -367,10 +368,11 @@ fun LabeledSlider(
     range: IntRange,
     onValueChange: (Int) -> Unit,
     valueSuffix: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val skin = LocalAppSkin.current
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = if (compact) 0.dp else 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -391,7 +393,8 @@ fun LabeledSlider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
-            modifier = Modifier.fillMaxWidth().height(28.dp),
+            modifier = Modifier.fillMaxWidth().height(if (compact) 22.dp else 28.dp)
+                .graphicsLayer { if (compact) scaleY = .55f },
             colors = SliderDefaults.colors(
                 thumbColor = skin.accent,
                 activeTrackColor = skin.accent,

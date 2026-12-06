@@ -79,7 +79,7 @@ class LatestUiRoundGuardTest {
         assertTrue(theme.contains("isSystemInDarkTheme()"))
         assertTrue(theme.contains("if (wantsDark) Palette.MINIMAL_NIGHT else Palette.MINIMAL_DAY"))
         val settings = source("src/main/java/ir/kharjyar/app/ui/screens/SettingsScreen.kt")
-        assertTrue(settings.contains("پیش‌فرض سیستم (تغییر خودکار روز/شب)"))
+        assertTrue(settings.contains("حالت خودکار از تنظیمات روشنایی سیستم گوشی پیروی می‌کند."))
     }
 
     @Test fun `transaction parser does not hardcode any bank name`() {

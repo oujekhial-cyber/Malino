@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -36,7 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -66,6 +72,7 @@ import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.data.prefs.DigitStyle
 import ir.kharjyar.app.data.prefs.ThemeMode
 import ir.kharjyar.app.ui.AppViewModel
+import ir.kharjyar.app.ui.components.ZoomSlider
 import ir.kharjyar.app.ui.components.SkinCard
 import ir.kharjyar.app.ui.components.BankLogo
 import ir.kharjyar.app.ui.components.bankCardColor
@@ -130,30 +137,15 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
 
         // ---------- تم ----------
         if (section == "appearance") {
-        SectionCard("ظاهر و تم") {
-            Text("تم برنامه", style = MaterialTheme.typography.labelLarge)
-            Text(
-                "تم انتخابی روی پس‌زمینه، کارت‌ها، نمودار، دیالوگ‌ها، نوار پایین و ویجت اعمال می‌شود.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        SectionCard("قالب‌ها") {
+            Text("حالت روشنایی", style = MaterialTheme.typography.labelLarge)
+            BrightnessModeSelector(settings.themeMode) { mode ->
+                scope.launch { viewModel.settingsRepo.setThemeMode(mode) }
+            }
+            Text("حالت خودکار از تنظیمات روشنایی سیستم گوشی پیروی می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // انتخاب قالب رنگی از کمبوباکس
             ComboBox(
-                label = "حالت روشنایی",
-                options = ThemeMode.entries,
-                selected = settings.themeMode,
-                labelOf = {
-                    when (it) {
-                        ThemeMode.SYSTEM -> "پیش‌فرض سیستم (تغییر خودکار روز/شب)"
-                        ThemeMode.LIGHT -> "همیشه روشن"
-                        ThemeMode.DARK -> "همیشه تیره"
-                    }
-                },
-                onSelect = { mode -> scope.launch { viewModel.settingsRepo.setThemeMode(mode) } }
-            )
-            Text("همه تم‌ها نسخه روشن و تیره دارند؛ حالت سیستم با روز و شب گوشی تغییر می‌کند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            // انتخاب تم از کمبوباکس + پیش‌نمایش تم فعلی
-            ComboBox(
-                label = "تم",
+                label = "قالب",
                 options = AllSkins.map { it.id },
                 selected = settings.palette,
                 labelOf = { id -> AllSkins.first { it.id == id }.title },
@@ -174,26 +166,17 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SkinCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("کوچک", style = MaterialTheme.typography.labelSmall)
-                        Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
-                        Text("بزرگ", style = MaterialTheme.typography.titleLarge)
-                    }
-                    Slider(
-                        value = fontScaleDraft,
-                        onValueChange = { fontScaleDraft = it },
-                        valueRange = 85f..130f,
-                        steps = 8,
-                        onValueChangeFinished = { scope.launch { viewModel.settingsRepo.setAppFontScale(fontScaleDraft.toInt()) } }
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${Digits.toPersian(fontScaleDraft.toInt().toString())}٪", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = { fontScaleDraft = 100f; scope.launch { viewModel.settingsRepo.setAppFontScale(100) } }) { Text("اندازه استاندارد") }
-                    }
-                }
-            }
+            Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
+            ZoomSlider(
+                value = fontScaleDraft,
+                onValueChange = { fontScaleDraft = it },
+                valueRange = 85f..130f,
+                steps = 8,
+                valueLabel = "${Digits.toPersian(fontScaleDraft.toInt().toString())}٪",
+                accessibilityLabel = "اندازه متن و اعداد",
+                onValueChangeFinished = { scope.launch { viewModel.settingsRepo.setAppFontScale(fontScaleDraft.toInt()) } }
+            )
+            TextButton(onClick = { fontScaleDraft = 100f; scope.launch { viewModel.settingsRepo.setAppFontScale(100) } }) { Text("اندازه استاندارد") }
             HorizontalDivider()
             NavRow("تنظیمات ویجت") { nav.navigate("widgetSettings") }
         }
@@ -505,6 +488,35 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     }
 }
 
+
+/** Three explicit choices; system mode follows Android's current day/night configuration. */
+@Composable
+internal fun BrightnessModeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    val options = listOf(
+        Triple(ThemeMode.LIGHT, "روشن", Icons.Filled.LightMode),
+        Triple(ThemeMode.DARK, "شب", Icons.Filled.DarkMode),
+        Triple(ThemeMode.SYSTEM, "خودکار", Icons.Filled.Brightness6)
+    )
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (mode, label, icon) ->
+            val active = selected == mode
+            val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                modifier = Modifier.weight(1f).testTag("brightness-${mode.name}")
+                    .clip(RoundedCornerShape(14.dp))
+                    .selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(mode) })
+                    .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f))
+                    .border(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = .7f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .padding(vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+                Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SectionCard(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {

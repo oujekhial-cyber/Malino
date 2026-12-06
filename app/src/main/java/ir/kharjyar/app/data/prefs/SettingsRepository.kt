@@ -210,11 +210,7 @@ class SettingsRepository(private val context: Context) {
             lockTimeoutSeconds = p[Keys.LOCK_TIMEOUT] ?: 60,
             onboardingDone = p[Keys.ONBOARDING] ?: false,
             widgetContent = enumOf(p[Keys.WIDGET_CONTENT], WidgetContent.SUMMARY),
-            widgetLayout = if (
-                p[Keys.W_LAYOUT] == WidgetLayout.ROYAL.name &&
-                p[Keys.WIDGET_AUTO_PIN] == true &&
-                p[Keys.WIDGET_SPLIT_DEFAULT_MIGRATED] != true
-            ) WidgetLayout.SPLIT else enumOf(p[Keys.W_LAYOUT], WidgetLayout.SPLIT),
+            widgetLayout = WidgetLayout.SPLIT, // Legacy and restored templates always use the split skin.
             widgetShowNumbers = p[Keys.WIDGET_NUMBERS] ?: true,
             widgetShowNumbersWhenLocked = p[Keys.WIDGET_NUMBERS_LOCKED] ?: false,
             defaultAccountId = p[Keys.DEFAULT_ACCOUNT]?.takeIf { it > 0 },
@@ -303,6 +299,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetWeatherSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_SIZE] = v.coerceIn(8, 28) }
     suspend fun setWidgetFreePlacement(v: String) = edit { p ->
         ir.kharjyar.app.widget.FreeWidgetPlacement.decode(v)?.let { p[Keys.WIDGET_FREE_PLACEMENT] = it.encode() }
+    }
+    /** Restore the same split positions used by a full widget reset, without changing its content or sizes. */
+    suspend fun resetWidgetPlacement() = edit { p ->
+        p.remove(Keys.WIDGET_FREE_PLACEMENT)
+        p.remove(Keys.W_TITLE_ALIGN); p.remove(Keys.W_VALUES_ALIGN); p.remove(Keys.W_VALUES_VALIGN)
+        p.remove(Keys.W_CLOCK_ALIGN); p.remove(Keys.W_TITLE_VALIGN); p.remove(Keys.W_CLOCK_VALIGN)
+        p.remove(Keys.W_WEATHER_ALIGN); p.remove(Keys.W_WEATHER_VALIGN)
     }
     suspend fun setWidgetWeatherIconSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_ICON_SIZE] = v.coerceIn(12, 48) }
     suspend fun setWidgetWeatherAlign(v: WidgetAlign) = edit { it[Keys.W_WEATHER_ALIGN] = v.name }

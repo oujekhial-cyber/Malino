@@ -9,7 +9,7 @@ class WidgetSplitDefaultIntegrationGuardTest {
   val prefs=File("src/main/java/ir/kharjyar/app/data/prefs/SettingsRepository.kt").readText()
   val root=File("src/main/java/ir/kharjyar/app/ui/AppRoot.kt").readText()
   assertTrue(xml.contains("android:initialLayout=\"@layout/w_split\""))
-  assertTrue(prefs.contains("enumOf(p[Keys.W_LAYOUT], WidgetLayout.SPLIT)"))
+  assertTrue(prefs.contains("widgetLayout = WidgetLayout.SPLIT"))
   assertFalse(root.contains("setWidgetLayout(WidgetLayout.ROYAL)"))
  }
  @Test fun `split widget app name stays on physical right`() {
@@ -22,10 +22,21 @@ class WidgetSplitDefaultIntegrationGuardTest {
   assertTrue(widget.contains("views.setInt(R.id.w_app_area,\"setGravity\",titleGravity)"))
   assertTrue(widget.contains("views.setInt(R.id.w_clock_area,\"setGravity\",clockGravity)"))
  }
- @Test fun `legacy auto pin royal default migrates without blocking later user choice`() {
+ @Test fun `legacy templates and restored templates cannot change the split layout`() {
   val prefs=File("src/main/java/ir/kharjyar/app/data/prefs/SettingsRepository.kt").readText()
-  assertTrue(prefs.contains("WIDGET_SPLIT_DEFAULT_MIGRATED"))
-  assertTrue(prefs.contains("p[Keys.W_LAYOUT] == WidgetLayout.ROYAL.name"))
-  assertTrue(prefs.contains("it[Keys.WIDGET_SPLIT_DEFAULT_MIGRATED] = true"))
+  val screen=File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
+  val resolved=prefs.substringAfter("val settings: Flow<AppSettings>").substringBefore("widgetShowNumbers =")
+  assertTrue(resolved.contains("widgetLayout = WidgetLayout.SPLIT"))
+  assertFalse(resolved.contains("p[Keys.W_LAYOUT]"))
+  assertFalse(screen.contains("ComboBox(\"قالب\""))
+ }
+ @Test fun `initial layout clears free placement and split alignment without resetting size`() {
+  val prefs=File("src/main/java/ir/kharjyar/app/data/prefs/SettingsRepository.kt").readText()
+  val screen=File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
+  val reset=prefs.substringAfter("suspend fun resetWidgetPlacement()").substringBefore("suspend fun setWidgetWeatherIconSize")
+  listOf("WIDGET_FREE_PLACEMENT", "W_TITLE_ALIGN", "W_VALUES_ALIGN", "W_CLOCK_ALIGN", "W_TITLE_VALIGN", "W_VALUES_VALIGN", "W_CLOCK_VALIGN").forEach { assertTrue(reset.contains("p.remove(Keys.$it)")) }
+  assertFalse(reset.contains("WIDGET_CLOCK_SIZE"))
+  assertTrue(screen.contains("viewModel.settingsRepo.resetWidgetPlacement()"))
+  assertTrue(screen.contains("draftChanged || settings.widgetFreePlacement!=null"))
  }
 }

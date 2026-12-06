@@ -48,4 +48,26 @@ class FreeWidgetEditorTest {
         compose.onNodeWithTag("widget-part-VALUES").assertExists()
         compose.onNodeWithTag("widget-part-VALUE2").assertExists()
     }
+    @Test fun tappingPartsSelectsAndReflowDoesNotCountAsDragging() {
+        var selected: FreeWidgetPart? = null
+        var labels = false
+        var dragged = false
+        var fits = false
+        compose.setContent {
+            var placement by remember { mutableStateOf(FreeWidgetPlacement.default) }
+            MaterialTheme {
+                androidx.compose.foundation.layout.Box(Modifier.width(350.dp)) {
+                    FreeWidgetEditor(placement, AppSettings(widgetShowClock = false, widgetShowDates = false),
+                        onFitChanged = { fits = it }, onSelect = { part, isLabel -> selected = part; labels = isLabel },
+                        onReflow = { placement = it }) { placement = it; dragged = true }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { fits }
+        compose.onNodeWithTag("widget-part-TITLE").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(FreeWidgetPart.TITLE, selected); assertFalse(dragged) }
+        compose.onNodeWithText("واریز مهر").performClick()
+        compose.runOnIdle { assertEquals(FreeWidgetPart.VALUES, selected); assertTrue(labels) }
+    }
+
 }
