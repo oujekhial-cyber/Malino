@@ -31,6 +31,8 @@ class SmsReceiver : BroadcastReceiver() {
         val sender = messages[0].displayOriginatingAddress ?: return
         val body = messages.joinToString(separator = "") { it.messageBody ?: "" }
         if (body.isBlank()) return
+        // No credential message should enter the civic, brokerage, or bank pipelines.
+        if (ir.kharjyar.app.core.sms.SmsClassifier.isOtp(body)) return
         val receivedAt = messages[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
 
         val app = context.applicationContext as? KharjYarApp ?: return

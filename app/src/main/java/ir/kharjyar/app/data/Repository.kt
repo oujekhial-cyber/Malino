@@ -180,6 +180,8 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
     /** بازگردانی پیام قرنطینه‌شده به صف مالی؛ فرستنده دستی نیز آزاد می‌شود. */
     suspend fun restoreSpamMessage(id:Long):ProcessOutcome? {
         val row=spamSmsDao.byId(id)?:return null
+        // Do not delete or change old records, but never re-import a credential.
+        if (SmsClassifier.isOtp(row.body)) return ProcessOutcome.OtpIgnored
         blockedSenderDao.unblock(row.sender)
         val existing=smsDao.byFingerprint(row.fingerprint)
         if (existing != null) {
@@ -206,6 +208,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         data class NeedsTemplate(val smsId: Long) : ProcessOutcome()
         data class AmbiguousAccount(val smsId: Long, val accountIds: List<Long>) : ProcessOutcome()
         data class DuplicateFound(val smsId:Long,val existingTxId:Long,val description:String):ProcessOutcome()
+        object OtpIgnored : ProcessOutcome()
         object AlreadyProcessed : ProcessOutcome()
         object NotFound : ProcessOutcome()
     }
@@ -216,6 +219,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
      */
     suspend fun processSms(smsId: Long): ProcessOutcome {
         val sms = smsDao.byId(smsId) ?: return ProcessOutcome.NotFound
+        if (SmsClassifier.isOtp(sms.body)) return ProcessOutcome.OtpIgnored
         if (sms.status == SmsStatus.DONE || sms.status == SmsStatus.DISMISSED || sms.status == SmsStatus.DRAFT_READY) return ProcessOutcome.AlreadyProcessed
         txDao.bySmsId(smsId)?.let { return ProcessOutcome.AlreadyProcessed }
 
@@ -295,6 +299,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
 
     /** Explicit account selection/training is trusted; automatic matching can withhold balance effects. */
     suspend fun processWithAccount(sms: SmsCandidateEntity, accountId: Long, balanceMatchSafe: Boolean = true): ProcessOutcome {
+        if (SmsClassifier.isOtp(sms.body)) return ProcessOutcome.OtpIgnored
         // ۲) اعمال قالب‌های آموزش‌دیده: اول قالب‌های همین فرستنده، و اگر نتیجه
         // نداد، همه قالب‌های آموزش‌دیده. بانک‌ها گاهی از چند سرشماره پیامک
         // می‌فرستند و قالبِ یاد گرفته‌شده نباید فقط به یک سرشماره گره بخورد.
@@ -348,6 +353,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         return db.withTransaction {
             // The duplicate lookup and insert must be serialized, including concurrent SMS workers.
             val fresh = smsDao.byId(sms.id) ?: return@withTransaction ProcessOutcome.NotFound
+            if (SmsClassifier.isOtp(fresh.body)) return@withTransaction ProcessOutcome.OtpIgnored
             if (fresh.status == SmsStatus.DONE || fresh.status == SmsStatus.DISMISSED || fresh.status == SmsStatus.DRAFT_READY || txDao.bySmsId(sms.id) != null)
                 return@withTransaction ProcessOutcome.AlreadyProcessed
             if (accountDao.byId(accountId)?.archived != false) return@withTransaction ProcessOutcome.NeedsAccount(sms.id)

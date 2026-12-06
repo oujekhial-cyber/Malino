@@ -59,6 +59,7 @@ object CivicSmsRecovery {
             messages.asReversed().forEach { sms ->
                 // خرابی یک پیامک نباید مانع بازیابی بقیه پیام‌ها شود.
                 runCatching {
+                    if (SmsClassifier.isOtp(sms.body)) return@forEach
                     val registeredBillId = if (UtilityBillMatcher.looksLikeBillMessage(sms.body))
                         UtilityBillMatcher.uniqueProfileId(sms.body, civicDao.allUtilityBillsOnce()) else null
                     // قبض بدون شناسهٔ ثبت‌شده هم درج می‌شود (utilityBillId خالی می‌ماند)؛

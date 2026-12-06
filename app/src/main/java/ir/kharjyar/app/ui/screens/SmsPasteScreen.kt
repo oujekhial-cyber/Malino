@@ -40,12 +40,17 @@ fun SmsPasteScreen(viewModel: AppViewModel, nav: NavHostController) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("متن کامل پیامک بانک را اینجا جایگذاری کنید. تحلیل روی گوشی انجام می‌شود.")
-        OutlinedTextField(body, { body = it }, label = { Text("متن پیامک بانکی") }, minLines = 7, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(body, { body = it; result = null; error = null }, label = { Text("متن پیامک بانکی") }, minLines = 7, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
             // با پایان ورود متن، فوکوس را هم آزاد می‌کنیم؛ hide به‌تنهایی در بعضی
             // کیبوردها (از جمله MIUI) با recomposition دوباره صفحه‌کلید را باز می‌کند.
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
+            if (SmsClassifier.isOtp(body)) {
+                result = null
+                error = "این پیامک حاوی رمز یا کد یک‌بارمصرف است و تراکنش محسوب نمی‌شود."
+                return@Button
+            }
             val extracted = Extractor.autoExtract(body)
             result = extracted
             nature = if(extracted.directionEnum()==ExtractedDirection.DEPOSIT)TxNature.INCOME else TxNature.EXPENSE
@@ -57,6 +62,7 @@ fun SmsPasteScreen(viewModel: AppViewModel, nav: NavHostController) {
             error = if (extracted.amountRial == null || extracted.directionEnum() == ExtractedDirection.UNKNOWN) "مبلغ یا نوع گردش مشخص نشد؛ متن پیامک را کامل وارد کنید." else null
         }, enabled = body.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("تحلیل پیامک") }
 
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         result?.let { r ->
             HorizontalDivider()
             Text("نتیجه تشخیص", style = MaterialTheme.typography.titleMedium)
@@ -72,8 +78,8 @@ fun SmsPasteScreen(viewModel: AppViewModel, nav: NavHostController) {
             }
             OutlinedTextField(description,{description=it},label={Text(if(direction==TxDirection.DEPOSIT)"توضیح واریز (اختیاری)" else "توضیح برداشت (اختیاری)")},supportingText={Text("مثلاً حقوق مهر، خرید سوپرمارکت، دریافت وام یا تسویه طلب")},modifier=Modifier.fillMaxWidth(),minLines=2)
             Text("پیش از ثبت، حساب، نوع جریان مالی و بابت تراکنش را بررسی کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = {
+                if (SmsClassifier.isOtp(body)) { result = null; error = "پیامک رمز یک‌بارمصرف قابل ثبت به عنوان تراکنش نیست."; return@Button }
                 val id = accountId ?: return@Button
                 val amount = r.amountRial ?: return@Button
                 scope.launch {
