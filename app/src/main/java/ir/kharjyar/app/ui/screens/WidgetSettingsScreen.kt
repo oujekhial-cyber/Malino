@@ -54,7 +54,7 @@ private val positions=listOf(
   WidgetCard("چیدمان لمسی ویجت"){
    Text("هر جزء را نگه دارید و با انگشت بکشید. اگر روی جزء دیگری رها شود، به جای قبلی برمی‌گردد. پس از چیدمان، دکمه ذخیره را بزنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
    FreeWidgetEditor(draft, settings, onFitChanged={layoutFits=it}) { draft = it; layoutMessage = null }
-   Text(if(layoutFits) "هر ردیف مالی جداگانه جابه‌جا می‌شود. اندازه کادر با محتوای آن هماهنگ است." else "فضا کافی نیست؛ اندازه متن را کوچک‌تر یا ویجت را بزرگ‌تر کنید.",style=MaterialTheme.typography.bodySmall)
+   Text(if(layoutFits) "هر ردیف مالی جداگانه جابه‌جا می‌شود؛ مبالغ پیش‌نمایش نمونه‌اند. اگر فضای ویجت واقعی کافی نباشد، پیام بزرگ‌تر کردن ویجت نمایش داده می‌شود." else "فضای پیش‌نمایش کافی نیست؛ اندازه متن یا آیکون‌ها را کوچک‌تر کنید.",style=MaterialTheme.typography.bodySmall)
    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     Button(onClick={ if(!savingLayout) scope.launch { savingLayout=true; layoutMessage=null; try { viewModel.settingsRepo.setWidgetFreePlacement(draft.encode()); layoutMessage=if(WidgetUpdater.updateNow(context)) "چیدمان ذخیره شد." else "چیدمان ذخیره شد؛ بروزرسانی ویجت انجام نشد." } catch (_: Exception) { layoutMessage="ذخیره چیدمان انجام نشد." } finally { savingLayout=false } } }, modifier=Modifier.weight(1f), enabled=!savingLayout && layoutFits) { Text("ذخیره چیدمان") }
     OutlinedButton(onClick={draft=FreeWidgetPlacement.default;layoutMessage=null},enabled=!savingLayout) { Text("چیدمان اولیه") }

@@ -24,27 +24,32 @@ data class FreeWidgetPlacement(val points: Map<FreeWidgetPart, FreePoint>) {
 
     /** Reflow only when content/widget size makes saved positions invalid. Never overlap. */
     fun fit(sizes: Map<FreeWidgetPart, FreeSize>): FreeWidgetPlacement? {
-        val placed = mutableMapOf<FreeWidgetPart, FreePoint>()
-        for (part in FreeWidgetPart.entries) {
-            val size = sizes[part] ?: continue
-            if (!validSize(size)) return null
-            val saved = points[part] ?: default.points.getValue(part)
-            val target = FreePoint(saved.x.coerceIn(0f, 1f - size.width), saved.y.coerceIn(0f, 1f - size.height))
-            val xs = mutableSetOf(target.x, 0f, 1f - size.width)
-            val ys = mutableSetOf(target.y, 0f, 1f - size.height)
-            placed.forEach { (other, p) ->
-                val otherSize = sizes.getValue(other)
-                xs.add((p.x + otherSize.width).coerceIn(0f, 1f - size.width))
-                xs.add((p.x - size.width).coerceIn(0f, 1f - size.width))
-                ys.add((p.y + otherSize.height).coerceIn(0f, 1f - size.height))
-                ys.add((p.y - size.height).coerceIn(0f, 1f - size.height))
+        if (sizes.values.any { !validSize(it) }) return null
+        fun attempt(order: List<FreeWidgetPart>): FreeWidgetPlacement? {
+            val placed = mutableMapOf<FreeWidgetPart, FreePoint>()
+            for (part in order) {
+                val size = sizes.getValue(part)
+                val saved = points[part] ?: default.points.getValue(part)
+                val target = FreePoint(saved.x.coerceIn(0f, 1f - size.width), saved.y.coerceIn(0f, 1f - size.height))
+                val xs = mutableSetOf(target.x, 0f, 1f - size.width)
+                val ys = mutableSetOf(target.y, 0f, 1f - size.height)
+                placed.forEach { (other, p) ->
+                    val otherSize = sizes.getValue(other)
+                    xs.add((p.x + otherSize.width).coerceIn(0f, 1f - size.width))
+                    xs.add((p.x - size.width).coerceIn(0f, 1f - size.width))
+                    ys.add((p.y + otherSize.height).coerceIn(0f, 1f - size.height))
+                    ys.add((p.y - size.height).coerceIn(0f, 1f - size.height))
+                }
+                val candidate = xs.flatMap { x -> ys.map { y -> FreePoint(x, y) } }
+                    .filter { candidate -> placed.none { (other, p) -> overlaps(candidate, size, p, sizes.getValue(other)) } }
+                    .minByOrNull { p -> abs(p.x - target.x) + abs(p.y - target.y) } ?: return null
+                placed[part] = candidate
             }
-            val candidate = xs.flatMap { x -> ys.map { y -> FreePoint(x, y) } }
-                .filter { candidate -> placed.none { (other, p) -> overlaps(candidate, size, p, sizes.getValue(other)) } }
-                .minByOrNull { p -> abs(p.x - target.x) + abs(p.y - target.y) } ?: return null
-            placed[part] = candidate
+            return copy(points = points + placed)
         }
-        return copy(points = points + placed)
+        val active = FreeWidgetPart.entries.filter { it in sizes }
+        // Prefer preserving the existing positions; retry largest-first when the first packing fails.
+        return attempt(active) ?: attempt(active.sortedByDescending { sizes.getValue(it).width * sizes.getValue(it).height })
     }
 
     fun encode(): String = FreeWidgetPart.entries.joinToString(";") { part ->
