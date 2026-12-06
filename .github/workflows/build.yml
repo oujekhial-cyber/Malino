@@ -57,6 +57,18 @@ jobs:
                       print(f"::error title=Unit test failed::{case.get('classname')}.{case.get('name')}: {message}")
           if not found:
               print('::error title=Unit tests failed::No parsed test result; inspect unittest.log artifact')
+              # Also surface configuration/dependency failures, where JUnit XML is never produced.
+              lines = open('unittest.log', errors='replace').read().splitlines()
+              for i, line in enumerate(lines):
+                  if line.strip() == '* What went wrong:':
+                      for detail in lines[i+1:i+16]:
+                          if detail.startswith('* Try:') or detail.startswith('* Exception is:'):
+                              break
+                          detail = detail.strip()
+                          if detail:
+                              safe = detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                              print('::error title=Gradle failure detail::' + safe)
+                      break
           PY
 
       - name: Assemble debug APK
