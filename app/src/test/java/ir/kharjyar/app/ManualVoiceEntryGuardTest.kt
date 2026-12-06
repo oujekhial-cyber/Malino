@@ -16,6 +16,6 @@ class ManualVoiceEntryGuardTest {
         assertTrue(manual.contains("nav.navigate(\"smsPaste\")"))
         assertTrue(root.contains("composable(\"quickAdd\") { QuickAddScreen(viewModel, navController) }"))
         assertTrue(quick.contains("VoiceCaptureDialog("))
-        assertTrue(quick.contains("if(voiceAvailable)startVoice()"))
+        assertTrue(quick.contains("PulsingVoiceButton(enabled=voiceAvailable) { startVoice() }"))
     }
 }
