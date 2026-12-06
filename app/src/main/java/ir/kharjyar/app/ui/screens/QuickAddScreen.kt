@@ -4,6 +4,11 @@ import android.speech.SpeechRecognizer
 import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import ir.kharjyar.app.ui.components.PulsingVoiceButton
 import ir.kharjyar.app.ui.components.rememberVoiceAnswerSpeaker
+import ir.kharjyar.app.ui.components.VoiceResultDialog
+import ir.kharjyar.app.ui.components.VoiceResultContent
+import ir.kharjyar.app.ui.components.VoiceResultRow
+import ir.kharjyar.app.core.nlp.VoiceAccountMatch
+import ir.kharjyar.app.core.nlp.VoiceAccountQuery
 import ir.kharjyar.app.core.nlp.VoiceQuery
 import ir.kharjyar.app.core.nlp.VoiceQueryParser
 import ir.kharjyar.app.core.nlp.VoiceFineQuery
@@ -81,6 +86,9 @@ import ir.kharjyar.app.ui.components.PersianDateField
 import ir.kharjyar.app.ui.components.SkinCard
 import ir.kharjyar.app.ui.theme.LocalAppSkin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 
 /**
  * ثبت سریع تراکنش با یک جمله فارسی.
@@ -121,6 +129,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     var settingsCommand by remember { mutableStateOf<SettingsCommand?>(null) }
     var settingsResult by remember { mutableStateOf<String?>(null) }
     var voiceAnswer by remember { mutableStateOf<String?>(null) }
+    var resultDialog by remember { mutableStateOf<VoiceResultContent?>(null) }
+    var resultDialogOpen by remember { mutableStateOf(false) }
     var speechNotice by remember { mutableStateOf<String?>(null) }
     var queryLoading by remember { mutableStateOf(false) }
     var showVoiceGuide by remember { mutableStateOf(false) }
@@ -161,19 +171,44 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         return true
     }
 
+    if(resultDialogOpen) resultDialog?.let { content ->
+        VoiceResultDialog(content, speechNotice) { resultDialogOpen=false }
+    }
+
     fun handleVoiceQuery(spoken:Boolean):Boolean {
         val query=VoiceQueryParser.parse(input) ?: return false
         if(query == VoiceQuery.Help) { showVoiceGuide=true; return true }
         if(queryLoading) return true
         val commandText=input
+        val usesDialog=query==VoiceQuery.Gold18 || query==VoiceQuery.AccountBalance || query==VoiceQuery.AccountMonthly
+        val title=when(query){VoiceQuery.Gold18->"نرخ طلا";VoiceQuery.AccountBalance->"موجودی حساب";VoiceQuery.AccountMonthly->"گزارش این ماه";else->"پاسخ فرمان"}
+        if(usesDialog) { resultDialog=VoiceResultContent(title,loading=true);resultDialogOpen=true }
+        autoRegisterPending=false
         queryLoading=true; voiceAnswer=null; speechNotice=null
         scope.launch {
+            var dialogContent:VoiceResultContent?=null
             val result = try {
                 when(query) {
                     VoiceQuery.Gold18 -> {
-                        val quote=GoldPriceService.gram18Rial()
-                        if(quote==null) "قیمت لحظه‌ای طلا دریافت نشد؛ اتصال اینترنت یا منبع نرخ را بررسی کنید."
-                        else "قیمت هر گرم طلای ۱۸ عیار از TGJU: ${Money.format(quote,settings.moneyUnit)}."
+                        val codes=listOf("GOLD18","GOLD24","MESGHAL","MELTED")
+                        val rates=coroutineScope { codes.associateWith { code -> async { GoldPriceService.voiceMarketRial(code) } }.mapValues { it.value.await() } }
+                        val rows=listOf(
+                            VoiceResultRow("طلای ۱۸ عیار",rates["GOLD18"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر گرم",true),
+                            VoiceResultRow("طلای ۲۴ عیار",rates["GOLD24"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر گرم"),
+                            VoiceResultRow("مثقال طلا",rates["MESGHAL"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر مثقال"),
+                            VoiceResultRow("آبشده نقدی",rates["MELTED"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر مثقال")
+                        )
+                        val fetchedAt=PersianDate.formatDateTime(System.currentTimeMillis())
+                        dialogContent=VoiceResultContent(title, rows=rows, footnote="منبع: TGJU؛ زمان دریافت: $fetchedAt. نرخ ناموجود حدس زده نمی‌شود؛ زمان آخرین معامله بازار ممکن است متفاوت باشد.")
+                        val phrase=Digits.normalizeForMatch(commandText)
+                        val (selectedCode,selectedLabel,selectedUnit)=when {
+                            "24" in phrase || "بیست و چهار" in phrase -> Triple("GOLD24","طلای ۲۴ عیار","گرم")
+                            "ابشده" in phrase || "اب شده" in phrase -> Triple("MELTED","آبشده نقدی","مثقال")
+                            "مثقال" in phrase -> Triple("MESGHAL","مثقال طلا","مثقال")
+                            else -> Triple("GOLD18","طلای ۱۸ عیار","گرم")
+                        }
+                        rates[selectedCode]?.let { "قیمت هر $selectedUnit $selectedLabel از TGJU: ${Money.format(it,settings.moneyUnit)}." }
+                            ?: "نرخ $selectedLabel دریافت نشد؛ اتصال اینترنت یا منبع نرخ را بررسی کنید."
                     }
                     VoiceQuery.VehicleFines -> {
                         val dao=viewModel.repo.db.civicDao()
@@ -193,31 +228,46 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                             }
                         }
                     }
-                    VoiceQuery.AccountBalance -> {
-                        if(!settings.amountsVisible) "نمایش مبالغ خاموش است؛ ابتدا نمایش مبالغ را روشن کنید."
-                        else {
-                            val queryText=Digits.normalizeForMatch(commandText)
-                            val named=activeAccounts.filter { account ->
-                                val title=Digits.normalizeForMatch(account.title).trim()
-                                val bank=Digits.normalizeForMatch(account.bankName).trim()
-                                (title.length>=2 && queryText.contains(title)) || (bank.length>=2 && queryText.contains(bank))
-                            }
-                            val genericTerms=setOf("مانده", "موجودی", "حساب", "حسابم", "من", "خودم", "چقدره", "چقدر", "چنده", "چند", "است", "هست", "بگو", "بده", "نمایش", "ایا", "لطفا", "رو", "را", "الان")
-                            val hasUnknownName=queryText.replace(Regex("[^\\p{L}\\p{N} ]")," ").split(Regex("\\s+")).any{it.isNotBlank() && it !in genericTerms}
-                            val candidates=if(named.isNotEmpty()) named else if(hasUnknownName) emptyList() else activeAccounts
-                            when {
-                                candidates.isEmpty()->"حساب مطابق فرمان پیدا نشد؛ نام حساب را دقیق‌تر بگویید."
-                                candidates.size>1->"چند حساب پیدا شد؛ نام حساب را دقیق‌تر بگویید."
-                                else->{val account=candidates.single();val estimate=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,transactions)
-                                    estimate.rial?.let { "مانده برآوردی ${account.title}: ${Money.format(it,settings.moneyUnit)}؛ ${estimate.sourceLabel()}." } ?: "مبنای محاسبه مانده ${account.title} ثبت نشده است."
+                    VoiceQuery.AccountBalance, VoiceQuery.AccountMonthly -> {
+                        val message = if(!settings.amountsVisible) "نمایش مبالغ خاموش است؛ ابتدا نمایش مبالغ را روشن کنید."
+                        else when(val match=VoiceAccountQuery.resolve(commandText, activeAccounts)) {
+                            VoiceAccountMatch.NotFound -> "حساب مطابق فرمان پیدا نشد؛ نام حساب را دقیق‌تر بگویید."
+                            is VoiceAccountMatch.Ambiguous -> "چند حساب پیدا شد؛ نام دقیق‌تر را بگویید: " + match.accounts.joinToString("، "){it.title}
+                            is VoiceAccountMatch.Selected -> {
+                                val account=match.account
+                                if(query==VoiceQuery.AccountBalance) {
+                                    val estimate=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,transactions)
+                                    val value=estimate.rial?.let{Money.format(it,settings.moneyUnit)}?:"نامشخص"
+                                    val detail=estimate.sourceLabel()
+                                    dialogContent=VoiceResultContent(title, message=account.title, rows=listOf(VoiceResultRow("مانده برآوردی",value,detail,true)),
+                                        footnote="مانده برآوردی برنامه است، نه استعلام آنلاین بانک.")
+                                    if(estimate.rial==null) "مبنای محاسبه مانده ${account.title} ثبت نشده است."
+                                    else "مانده برآوردی ${account.title}: $value؛ $detail."
+                                } else {
+                                    val (from,to)=viewModel.repo.currentPersianMonthRange()
+                                    val totals=VoiceAccountQuery.monthly(transactions,account.id,from,to)
+                                    val today=PersianDate.today()
+                                    val month="${today.monthName()} ${Digits.toPersian(today.year.toString())}"
+                                    val income=Money.format(totals.incomeRial,settings.moneyUnit)
+                                    val expense=Money.format(totals.expenseRial,settings.moneyUnit)
+                                    dialogContent=VoiceResultContent(title,message="${account.title} • $month",
+                                        rows=listOf(VoiceResultRow("درآمد قطعی",income),VoiceResultRow("هزینه قطعی",expense)),
+                                        footnote="فقط تراکنش‌های قطعی درآمد و هزینه؛ انتقال بین حساب‌ها، موارد خنثی و پیش‌نویس‌ها حساب نشده‌اند." +
+                                            (if(totals.pendingCount>0) " ${Digits.toPersian(totals.pendingCount.toString())} تراکنش در انتظار بررسی است." else ""))
+                                    "در ${month}، درآمد قطعی ${account.title} $income و هزینه قطعی $expense بوده است. انتقال‌ها و پیش‌نویس‌ها محاسبه نشده‌اند."
                                 }
                             }
                         }
+                        if(dialogContent==null) dialogContent=VoiceResultContent(title,message=message)
+                        message
                     }
                     VoiceQuery.Help -> ""
                 }
-            } catch (_:Exception) { "دریافت پاسخ انجام نشد؛ دوباره تلاش کنید." }
-            voiceAnswer=result;queryLoading=false
+            } catch (e:CancellationException) { throw e }
+              catch (_:Exception) { "دریافت پاسخ انجام نشد؛ دوباره تلاش کنید." }
+            if(usesDialog) resultDialog=dialogContent?:VoiceResultContent(title,message=result)
+            else voiceAnswer=result
+            queryLoading=false
             if(spoken) answerSpeaker.speak(result)
         }
         return true
@@ -570,9 +620,9 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         onDismissRequest={showVoiceGuide=false},title={Text("راهنمای دستورات صوتی")},
         text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text("نمونه‌ها را بگویید یا بنویسید:",fontWeight=FontWeight.Bold)
-            Text("• «قیمت طلای ۱۸ عیار الان چنده؟» — دریافت نرخ تازه از منبع آنلاین")
-            Text("• «مانده حساب بانک ملی چقدره؟» — مانده برآوردی ثبت‌شده در برنامه")
-            Text("• «جریمه ماشین خودم چقدره؟» — جمع مبالغ پیامک‌های جریمه ثبت‌شده، نه خلافی رسمی")
+            Text("• «قیمت طلا امروز چنده؟» — دریافت نرخ ۱۸ و ۲۴ عیار، مثقال و آبشده از منبع آنلاین")
+            Text("• «مانده حساب بانک ملی چقدره؟» یا «هزینه و درآمد این ماه حساب ملی چقدره؟»")
+            Text("• «جریمه پارس تیوفایو پلاک ۵۶ سین ۶۷۳ ایران ۷۳ چقدره؟» — جمع پیامک‌های ثبت‌شده، نه خلافی رسمی")
             Text("• «تم را ساکورا کن»، «تم را عوض کن»، «تیره» یا «روشن»")
             Text("• «گزارش‌ها را باز کن»، «برو حساب‌ها»، «چک‌ها را نشان بده»، «تقویم مالی را باز کن»")
             Text("• صفحات: تراکنش‌ها، دسته‌بندی، بدهی، وام، چک، دارایی، خودرو، یادداشت، یادآوری، پیامک‌ها، خدمات شهروندی، بازار، پشتیبان، تنظیمات، ویجت و جست‌وجو")
