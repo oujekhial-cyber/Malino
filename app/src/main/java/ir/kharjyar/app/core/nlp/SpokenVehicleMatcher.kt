@@ -43,10 +43,11 @@ object SpokenVehicleMatcher {
         val tokens=Regex("[0-9]+|[\\p{L}]+|♿").findAll(normalized).map{it.value}.toList()
         for(i in tokens.indices) {
             val letter=letters[tokens[i]] ?: continue
-            var l=i-1
+            val leftEnd=if(tokens.getOrNull(i-1) in setOf("حرف","حروف")) i-1 else i
+            var l=leftEnd-1
             while(l>=0 && isNumberToken(tokens[l])) l--
-            val left=number(tokens.subList(l+1,i),2)
-                ?: tokens.getOrNull(i-1)?.takeIf { it.length==2 && it.all(Char::isDigit) } ?: continue
+            val left=number(tokens.subList(l+1,leftEnd),2)
+                ?: tokens.getOrNull(leftEnd-1)?.takeIf { it.length==2 && it.all(Char::isDigit) } ?: continue
             if(i+1>=tokens.size) continue
             var end=i+1
             while(end<tokens.size && isNumberToken(tokens[end])) end++
@@ -63,9 +64,10 @@ object SpokenVehicleMatcher {
             if(serial==null)continue
             if(hasIran) {
                 if(region!=null)continue
-                var j=end+1
+                val regionStart=if(tokens.getOrNull(end+1) in setOf("شماره","کد")) end+2 else end+1
+                var j=regionStart
                 while(j<tokens.size && isNumberToken(tokens[j])) j++
-                region=number(tokens.subList(end+1,j),2) ?: continue
+                region=number(tokens.subList(regionStart,j),2) ?: continue
             }
             return Plate(left,letter,serial,region)
         }

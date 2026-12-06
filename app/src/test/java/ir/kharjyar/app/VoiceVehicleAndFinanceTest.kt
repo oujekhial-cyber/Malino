@@ -18,7 +18,8 @@ class VoiceVehicleAndFinanceTest {
         listOf("جریمه پارس تیوفایو 56 سین 673 ایران 73 چقده",
             "جریمه ماشین پژو پارس تی یو فایو پلاک ۵۶ سین ۶۷۳ ۷۳ چقدره",
             "جریمه پلاک پنجاه و شش سین ششصد و هفتاد و سه ایران هفتاد و سه چقدره",
-            "جریمه ۵۶ س ۶۷۳ ایران ۷۳ چقدره").forEach { assertEquals(it,listOf(1L),chosen(it)) }
+            "جریمه ۵۶ س ۶۷۳ ایران ۷۳ چقدره",
+            "جریمه پلاک 56 حرف سین 673 ایران شماره 73 چقدره").forEach { assertEquals(it,listOf(1L),chosen(it)) }
         assertEquals(listOf(2L),chosen("جریمه 56 میم 673 ایران 73 چقدره"))
         assertEquals(listOf(1L,3L),chosen("جریمه 56 سین 673 چقدره"))
         assertEquals(emptyList<Long>(),chosen("جریمه پارس تیوفایو پلاک 56 میم 673 ایران 73 چقدره"))
