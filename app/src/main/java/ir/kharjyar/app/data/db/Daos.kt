@@ -250,6 +250,10 @@ interface TransactionDao {
         to: Long
     ): List<TransactionEntity>
 
+    @Query("""SELECT * FROM transactions WHERE deletedAt IS NULL AND source = 1 AND status = 0
+        AND amountRial = :amount AND occurredAt BETWEEN :from AND :to""")
+    suspend fun findSmsTransferCandidates(amount: Long, from: Long, to: Long): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE deletedAt IS NULL")
     suspend fun allOnce(): List<TransactionEntity>
 

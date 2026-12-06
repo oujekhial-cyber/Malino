@@ -17,9 +17,6 @@ import ir.kharjyar.app.core.sms.SenderMapping
 import ir.kharjyar.app.core.sms.SmsClassifier
 import ir.kharjyar.app.core.sms.SmsFingerprint
 import ir.kharjyar.app.core.sms.SmsKind
-import ir.kharjyar.app.core.transfer.TransferCandidate
-import ir.kharjyar.app.core.transfer.TransferMatch
-import ir.kharjyar.app.core.transfer.TransferMatcher
 import ir.kharjyar.app.core.balance.TxSummarizer
 import ir.kharjyar.app.data.db.BlockedSenderEntity
 import ir.kharjyar.app.data.db.BankBalanceSnapshotEntity
@@ -392,8 +389,34 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     updatedAt = now()
                 )
             )
+            suggestVerifiedSmsTransfer(id)
             ProcessOutcome.DraftReady(sms.id, id)
         }
+    }
+
+    /** Recheck older pending drafts when opened; never reclassifies confirmed records. */
+    suspend fun refreshSmsTransferSuggestion(txId: Long) {
+        db.withTransaction { suggestVerifiedSmsTransfer(txId) }
+    }
+
+    /** Called inside the SMS write transaction; never rewrites confirmed or edited rows. */
+    private suspend fun suggestVerifiedSmsTransfer(newId: Long) {
+        val tx = txDao.byId(newId) ?: return
+        if (tx.refNumber.isBlank() || tx.nature != TxNature.UNKNOWN || !tx.affectsBalanceWhilePending) return
+        val activeAccountIds = accountDao.allOnce().filter { !it.archived }.map { it.id }.toSet()
+        val window = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.WINDOW_MS
+        val rows = txDao.findSmsTransferCandidates(tx.amountRial, tx.occurredAt - window, tx.occurredAt + window)
+            .filter { it.accountId in activeAccountIds }
+        val evidence = rows.mapNotNull { row ->
+            val body = row.smsId?.let { smsDao.byId(it)?.body } ?: return@mapNotNull null
+            ir.kharjyar.app.core.transfer.SmsTransferEvidence(row, body)
+        }
+        val otherId = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.match(newId, evidence) ?: return
+        val other = txDao.byId(otherId) ?: return
+        val group = transferDao.insert(TransferGroupEntity(createdAt=now(), incomplete=false,
+            note=ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE))
+        txDao.update(tx.copy(nature=TxNature.TRANSFER, categoryId=null, transferGroupId=group))
+        txDao.update(other.copy(nature=TxNature.TRANSFER, categoryId=null, transferGroupId=group))
     }
 
     /** تلاش دوباره برای پیامک‌های بی‌حساب پس از اضافه‌شدن نگاشت‌ها یا پشتیبانی بانک جدید. */
@@ -472,8 +495,22 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
     suspend fun trashTransactions(ids: List<Long>) {
         if (ids.isEmpty()) return
         db.withTransaction {
+            val removed = ids.toSet()
             ids.distinct().forEach { id ->
-                val tx = txDao.byId(id) ?: return@forEach
+                var tx = txDao.byId(id) ?: return@forEach
+                val group = tx.transferGroupId?.let { transferDao.byId(it) }
+                if (group?.note == ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE) {
+                    val remaining = txDao.allOnce().filter { it.id != id && it.id !in removed && it.transferGroupId == group.id }
+                    if (remaining.isNotEmpty()) {
+                        remaining.filter { it.status == TxStatus.PENDING && !it.userEdited }
+                            .forEach { txDao.update(it.copy(nature=TxNature.UNKNOWN, transferGroupId=null)) }
+                        if (tx.status == TxStatus.PENDING && !tx.userEdited) {
+                            tx = tx.copy(nature=TxNature.UNKNOWN, transferGroupId=null)
+                            txDao.update(tx)
+                        }
+                        transferDao.update(group.copy(incomplete=true))
+                    }
+                }
                 val account = accountDao.byId(tx.accountId)
                 if (account != null && ir.kharjyar.app.core.balance.AccountBalance.anchorMatchesPending(account.firstBalanceSmsId, tx)) {
                     releasePendingBalanceAnchor(tx)
@@ -519,18 +556,17 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                 pending.id,pending.accountId,pending.amountRial,pending.direction,pending.occurredAt,
                 ref=pending.refNumber,balance=pending.balanceAfterRial
             )?:return@withTransaction
-            releasePendingBalanceAnchor(pending)
+            trashTransactions(listOf(pending.id))
             pending.smsId?.let { sid ->
                 smsDao.byId(sid)?.let { smsDao.update(it.copy(status=SmsStatus.DONE,updatedAt=now())) }
             }
-            txDao.delete(pending.id)
             existingId=duplicate.id
         }
         return existingId
     }
 
     /**
-     * تأیید تراکنش توسط کاربر. اگر ماهیت انتقال است، تلاش برای تطبیق با سمت مقابل.
+     * تأیید کاربر؛ فقط گروه انتقال دارای شواهد یا ثبت دستی صریح حفظ می‌شود.
      */
     suspend fun confirmTransaction(
         txId: Long,
@@ -545,21 +581,40 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         var groupId: Long? = null
         db.withTransaction {
             val tx = txDao.byId(txId) ?: return@withTransaction
+            val oldGroup = tx.transferGroupId?.let { transferDao.byId(it) }
+            val changedTransfer = nature != TxNature.TRANSFER || accountId != tx.accountId ||
+                amountRial != tx.amountRial || direction != tx.direction ||
+                kotlin.math.abs(occurredAt - tx.occurredAt) >= 60_000L
+            if (oldGroup != null && changedTransfer) {
+                // Unlink a changed side. Never overwrite a confirmed or explicitly edited counterpart.
+                val others = txDao.allOnce().filter { it.id != tx.id && it.transferGroupId == oldGroup.id }
+                if (oldGroup.note == ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE) {
+                    others.filter { it.status == TxStatus.PENDING && !it.userEdited }.forEach {
+                        txDao.update(it.copy(nature=TxNature.UNKNOWN, transferGroupId=null))
+                    }
+                }
+                transferDao.update(oldGroup.copy(incomplete=true))
+            }
             releasePendingBalanceAnchor(tx)
             var updated = tx.copy(
                 accountId = accountId,
                 amountRial = amountRial,
                 direction = direction,
                 nature = nature,
-                categoryId = categoryId,
+                categoryId = if (nature == TxNature.TRANSFER) null else categoryId,
                 description = description,
                 occurredAt = occurredAt,
+                transferGroupId = if (changedTransfer) null else tx.transferGroupId,
                 status = TxStatus.CONFIRMED,
                 userEdited = true
             )
             if (nature == TxNature.TRANSFER) {
-                groupId = tryMatchTransfer(updated)
-                if (groupId != null) updated = updated.copy(transferGroupId = groupId)
+                groupId = updated.transferGroupId
+                if (groupId == null) {
+                    // A manual selection is not evidence that two equal movements are the same transfer.
+                    groupId = transferDao.insert(TransferGroupEntity(createdAt=now(), incomplete=true))
+                    updated = updated.copy(transferGroupId=groupId)
+                }
             }
             txDao.update(updated)
             // پیامک منبع => DONE
@@ -571,32 +626,11 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
     }
 
     /**
-     * تطبیق سمت مقابل انتقال داخلی. فقط تطبیق قطعی (تک‌کاندید) خودکار انجام می‌شود.
+     * ثبت سمت انتقال بدون حدس‌زدن طرف مقابل بر اساس مبلغ و زمان.
      */
-    private suspend fun tryMatchTransfer(tx: TransactionEntity): Long? {
-        val window = TransferMatcher.DEFAULT_WINDOW_MILLIS
-        val candidates = txDao.findTransferCounterpart(
-            amount = tx.amountRial,
-            direction = if (tx.direction == TxDirection.DEPOSIT) TxDirection.WITHDRAW else TxDirection.DEPOSIT,
-            excludeAccountId = tx.accountId,
-            from = tx.occurredAt - window,
-            to = tx.occurredAt + window
-        ).map { TransferCandidate(it.id, it.accountId, it.amountRial, it.direction, it.occurredAt) }
-
-        val me = TransferCandidate(tx.id, tx.accountId, tx.amountRial, tx.direction, tx.occurredAt)
-        return when (val m = TransferMatcher.match(me, candidates, window)) {
-            is TransferMatch.Matched -> {
-                val gid = transferDao.insert(TransferGroupEntity(createdAt = now(), incomplete = false))
-                val other = txDao.byId(m.counterpartTxId)
-                if (other != null) txDao.update(other.copy(transferGroupId = gid))
-                gid
-            }
-            else -> {
-                // سمت دیگر پیدا نشد: گروه ناقص می‌سازیم تا وضعیت «انتقال ناقص» مشخص باشد
-                val gid = transferDao.insert(TransferGroupEntity(createdAt = now(), incomplete = true))
-                gid
-            }
-        }
+    private suspend fun unpairedTransferGroup(): Long {
+        // A single manual transfer has no verifiable counterpart. Do not pair on amount/time alone.
+        return transferDao.insert(TransferGroupEntity(createdAt = now(), incomplete = true))
     }
 
     /**
@@ -647,7 +681,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
             )
             id = txDao.insert(tx)
             if (nature == TxNature.TRANSFER) {
-                val gid = tryMatchTransfer(tx.copy(id = id))
+                val gid = unpairedTransferGroup()
                 if (gid != null) {
                     txDao.update(tx.copy(id = id, transferGroupId = gid))
                 }

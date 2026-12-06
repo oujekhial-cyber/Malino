@@ -63,6 +63,8 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var tx by remember { mutableStateOf<TransactionEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var duplicateResolved by remember { mutableStateOf(false) }
+    var financialFieldsEdited by remember { mutableStateOf(false) }
+    var autoTransferSuggestion by remember { mutableStateOf(false) }
 
     var accountId by remember { mutableStateOf<Long?>(null) }
     var amountText by remember { mutableStateOf("") }
@@ -94,8 +96,11 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         // ثبت کرده است؛ در این حالت کلیک اعلان نباید فرم ثبت دوباره را باز کند.
         val existingId = viewModel.repo.resolvePendingDuplicate(txId)
         duplicateResolved = existingId != null
+        if (existingId == null) viewModel.repo.refreshSmsTransferSuggestion(txId)
         val loadedTx = viewModel.repo.txDao.byId(existingId ?: txId)
         tx = loadedTx
+        autoTransferSuggestion = loadedTx?.transferGroupId?.let { viewModel.repo.transferDao.byId(it)?.note } ==
+            ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE
         loadedTx?.let { t ->
             accountId = t.accountId
             // نمایش مبلغ با واحد نمایش فعلی؛ ذخیره همیشه ریال
@@ -104,9 +109,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 MoneyUnit.RIAL -> t.amountRial.toString()
             }
             direction = t.direction
-            nature = if (t.nature == 0) {
-                if (t.direction == 0) 1 else 2 // پیشنهاد اولیه از جهت؛ کاربر تأیید می‌کند
-            } else t.nature
+            nature = t.nature
             categoryId = t.categoryId
             description = t.description
             val pd = PersianDate.fromMillis(t.occurredAt)
@@ -115,6 +118,22 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             hour = zdt.hour; minute = zdt.minute
         }
         loaded = true
+    }
+
+    // The counterpart SMS can arrive while this form is open. Never replace a choice already edited by the user.
+    LaunchedEffect(allTransactions, loaded) {
+        val previous = tx ?: return@LaunchedEffect
+        val latest = allTransactions.firstOrNull { it.id == previous.id } ?: return@LaunchedEffect
+        if (latest.transferGroupId != previous.transferGroupId || latest.nature != previous.nature) {
+            val isAuto = latest.transferGroupId?.let { viewModel.repo.transferDao.byId(it)?.note } ==
+                ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE
+            if (!financialFieldsEdited && previous.status == TxStatus.PENDING) {
+                nature = latest.nature
+                categoryId = latest.categoryId
+            }
+            autoTransferSuggestion = isAuto
+            tx = latest
+        }
     }
 
     if (!loaded) {
@@ -172,11 +191,15 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             )
         }
 
-        AccountPicker(accounts.filter { !it.archived || it.id == t.accountId }, accountId) { accountId = it }
+        if (autoTransferSuggestion && isPending) {
+            Text("پیشنهاد انتقال بین حساب‌های خودم: دو پیامک با مبلغ، جهت مخالف و شماره پیگیری یکسان پیدا شد. پیش از تأیید بررسی کنید.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        AccountPicker(accounts.filter { !it.archived || it.id == t.accountId }, accountId) { financialFieldsEdited = true; accountId = it }
 
         AmountTextField(
             value = amountText,
-            onValueChange = { amountText = it },
+            onValueChange = { financialFieldsEdited = true; amountText = it },
             label = "مبلغ",
             unit = settings.moneyUnit,
             supportingText = Money.inputToRial(amountText, settings.moneyUnit)
@@ -184,7 +207,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             modifier = Modifier.fillMaxWidth()
         )
 
-        NaturePicker(nature, direction, onNature = { nature = it }, onDirection = { direction = it })
+        NaturePicker(nature, direction, onNature = { financialFieldsEdited = true; nature = it }, onDirection = { financialFieldsEdited = true; direction = it })
         CategoryPicker(
             categories = ir.kharjyar.app.core.category.categoriesByUsage(categories, allTransactions),
             selectedId = categoryId,
@@ -197,7 +220,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 }
             }
         ) { categoryId = it }
-        DatePickerRow(date, hour, minute, onDate = { date = it }, onTime = { h, m -> hour = h; minute = m })
+        DatePickerRow(date, hour, minute, onDate = { financialFieldsEdited = true; date = it }, onTime = { h, m -> financialFieldsEdited = true; hour = h; minute = m })
         if (t.timeIsApproximate) {
             Text(
                 "زمان از پیامک قابل استخراج نبود؛ زمان دریافت پیامک به‌عنوان پیش‌فرض استفاده شده است.",

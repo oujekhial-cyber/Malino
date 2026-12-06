@@ -90,10 +90,12 @@ private val financialFlowChoices=listOf(
 @Composable
 fun NaturePicker(nature:Int,direction:Int,onNature:(Int)->Unit,onDirection:(Int)->Unit,showDirection:Boolean=true){
     val compatible=if(showDirection)financialFlowChoices else financialFlowChoices.filter{it.direction==direction}
-    val selected=compatible.firstOrNull{it.direction==direction&&it.nature==nature}?:compatible.first()
+    val selected=compatible.firstOrNull{it.direction==direction&&it.nature==nature}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-        ComboBox(label="نوع جریان مالی",options=compatible.map{it.id},selected=selected.id,labelOf={id->compatible.first{it.id==id}.title},onSelect={id->val choice=compatible.first{it.id==id};onDirection(choice.direction);onNature(choice.nature)})
-        Text(when(selected.id){1->"موجودی و درآمد هر دو افزایش می‌یابند.";2->"موجودی و هزینه هر دو افزایش می‌یابند.";3,4->"موجودی حساب تغییر می‌کند، اما در جمع درآمد و هزینه محاسبه نمی‌شود.";5->"موجودی حساب بیشتر می‌شود، ولی این مبلغ درآمد نیست.";else->"موجودی حساب کمتر می‌شود، ولی این مبلغ هزینه مصرفی نیست."},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        ComboBox(label="نوع جریان مالی",options=(if(selected==null) listOf(0) else emptyList())+compatible.map{it.id},selected=selected?.id?:0,
+            labelOf={id->if(id==0) "انتخاب کنید — نیاز به بررسی" else compatible.first{it.id==id}.title},
+            onSelect={id->compatible.firstOrNull{it.id==id}?.let{choice->onDirection(choice.direction);onNature(choice.nature)}})
+        Text(when(selected?.id){null->"از روی واریز یا برداشت به‌تنهایی نمی‌توان درآمد، هزینه یا انتقال را با اطمینان تعیین کرد.";1->"موجودی و درآمد هر دو افزایش می‌یابند.";2->"موجودی و هزینه هر دو افزایش می‌یابند.";3,4->"موجودی حساب تغییر می‌کند، اما در جمع درآمد و هزینه محاسبه نمی‌شود.";5->"موجودی حساب بیشتر می‌شود، ولی این مبلغ درآمد نیست.";else->"موجودی حساب کمتر می‌شود، ولی این مبلغ هزینه مصرفی نیست."},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
