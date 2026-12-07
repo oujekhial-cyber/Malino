@@ -79,10 +79,10 @@ import ir.kharjyar.app.work.ObligationReminderCleanup
 import kotlinx.coroutines.launch
 import java.io.File
 
-@Composable fun ChecksScreen(vm:AppViewModel,initialCheckId:Long?=null){val context=LocalContext.current;val checks by vm.checks.collectAsState();val accounts by vm.accounts.collectAsState();val settings by vm.settings.collectAsState();val pending by vm.pendingFeatureCommand.collectAsState();val scope=rememberCoroutineScope();var entryDirection by remember(pending){mutableStateOf<Int?>(when(pending?.action){"check_issued"->CheckDirection.ISSUED;"check_received"->CheckDirection.RECEIVED;else->null})};var showChooser by remember{mutableStateOf(false)};var filter by remember{mutableStateOf<Int?>(null)};var pendingClear by remember{mutableStateOf<CheckEntity?>(null)};var pendingDelete by remember{mutableStateOf<CheckEntity?>(null)};var editingCheck by remember{mutableStateOf<CheckEntity?>(null)};var selectedCheck by remember(checks,initialCheckId){mutableStateOf(checks.firstOrNull{it.id==initialCheckId})};var clearAccountId by remember{mutableStateOf<Long?>(null)};var clearDate by remember{mutableStateOf(PersianDate.today())}
+@Composable fun ChecksScreen(vm:AppViewModel,initialCheckId:Long?=null,onImmersiveChanged:(Boolean)->Unit={}){val context=LocalContext.current;val checks by vm.checks.collectAsState();val accounts by vm.accounts.collectAsState();val settings by vm.settings.collectAsState();val pending by vm.pendingFeatureCommand.collectAsState();val scope=rememberCoroutineScope();var entryDirection by remember(pending){mutableStateOf<Int?>(when(pending?.action){"check_issued"->CheckDirection.ISSUED;"check_received"->CheckDirection.RECEIVED;else->null})};var showChooser by remember{mutableStateOf(false)};var filter by remember{mutableStateOf<Int?>(null)};var pendingClear by remember{mutableStateOf<CheckEntity?>(null)};var pendingDelete by remember{mutableStateOf<CheckEntity?>(null)};var editingCheck by remember{mutableStateOf<CheckEntity?>(null)};var selectedCheck by remember(checks,initialCheckId){mutableStateOf(checks.firstOrNull{it.id==initialCheckId})};var clearAccountId by remember{mutableStateOf<Long?>(null)};var clearDate by remember{mutableStateOf(PersianDate.today())}
  BackHandler(enabled=entryDirection!=null){entryDirection=null;editingCheck=null}
  if(entryDirection!=null){CheckEntryPage(vm,entryDirection!!,editingCheck,pending?.takeIf{it.action=="check_issued"||it.action=="check_received"},{entryDirection=null;editingCheck=null;vm.clearFeatureCommand()},{entryDirection=null;editingCheck=null;vm.clearFeatureCommand()});return}
- selectedCheck?.let{check->SayadCheckDetail(vm,check,settings.moneyUnit,{selectedCheck=it}){selectedCheck=null};return}
+ selectedCheck?.let{check->SayadCheckDetail(vm,check,settings.moneyUnit,{selectedCheck=it},onImmersiveChanged){selectedCheck=null};return}
  val shown=checks.filter{filter==null||it.direction==filter}.sortedBy{it.dueAt};Box(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=92.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){ModernSummaryHero("مدیریت چک‌ها","چک‌های در انتظار وصول یا پرداخت",MaterialTheme.colorScheme.primary,listOf(SummaryMetric("دریافتی باز",Money.format(checks.filter{it.direction==CheckDirection.RECEIVED&&it.status==CheckStatus.PENDING}.sumOf{it.amountRial},settings.moneyUnit),Color(0xFF1B9A61),Icons.Filled.CallReceived),SummaryMetric("صادرشده باز",Money.format(checks.filter{it.direction==CheckDirection.ISSUED&&it.status==CheckStatus.PENDING}.sumOf{it.amountRial},settings.moneyUnit),Color(0xFFE24B57),Icons.Filled.CallMade)),Icons.Filled.FactCheck);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(filter==null,{filter=null},{Text("همه")});FilterChip(filter==CheckDirection.RECEIVED,{filter=CheckDirection.RECEIVED},{Text("دریافتی")});FilterChip(filter==CheckDirection.ISSUED,{filter=CheckDirection.ISSUED},{Text("صادرشده")})};if(shown.isEmpty())Text("هنوز چکی ثبت نشده است.",modifier=Modifier.padding(vertical=24.dp));shown.forEach { check ->
    SwipeActionRow(
     onDelete = { pendingDelete = check },
@@ -141,7 +141,7 @@ private fun ModernCheckListCard(
 @Composable private fun CheckInfoChip(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,value:String,accent:Color,modifier:Modifier=Modifier){Surface(modifier=modifier,color=accent.copy(.07f),shape=RoundedCornerShape(14.dp)){Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){Icon(icon,null,tint=accent,modifier=Modifier.size(19.dp));Column{Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,style=MaterialTheme.typography.labelMedium,maxLines=1)}}}}
 
 @Composable
-private fun SayadCheckDetail(vm:AppViewModel,check:CheckEntity,moneyUnit:ir.kharjyar.app.core.money.MoneyUnit,onImageSaved:(CheckEntity)->Unit,onBack:()->Unit){
+private fun SayadCheckDetail(vm:AppViewModel,check:CheckEntity,moneyUnit:ir.kharjyar.app.core.money.MoneyUnit,onImageSaved:(CheckEntity)->Unit,onImmersiveChanged:(Boolean)->Unit,onBack:()->Unit){
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  val activity=context as? Activity
@@ -149,6 +149,11 @@ private fun SayadCheckDetail(vm:AppViewModel,check:CheckEntity,moneyUnit:ir.khar
  var showOriginal by remember{mutableStateOf(false)}
  var documentMessage by remember{mutableStateOf<String?>(null)}
  var immersive by remember{mutableStateOf(false)}
+ val notifyImmersive by rememberUpdatedState(onImmersiveChanged)
+ DisposableEffect(immersive) {
+  notifyImmersive(immersive)
+  onDispose { notifyImmersive(false) }
+ }
  var zoom by remember{mutableStateOf(1f)}
  var pan by remember{mutableStateOf(Offset.Zero)}
  fun saveDocument(uri:android.net.Uri){runCatching{val dir=File(context.filesDir,"checks").apply{mkdirs()};val file=File(dir,"check-${check.id}-${System.currentTimeMillis()}.jpg");context.contentResolver.openInputStream(uri)?.use{input->file.outputStream().use{input.copyTo(it)}}?:error("تصویر خوانده نشد");val updated=check.copy(imagePath=file.absolutePath);scope.launch{vm.repo.db.checkDao().update(updated);onImageSaved(updated);documentMessage="عکس اصلی چک ذخیره شد"}}.onFailure{documentMessage="ذخیره عکس چک انجام نشد"}}

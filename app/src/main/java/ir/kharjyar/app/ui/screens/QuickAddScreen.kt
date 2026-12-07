@@ -158,6 +158,11 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         onError = { message -> showVoice = false; voiceError = message }
     )
 
+    fun differentPalette(current:Palette):Palette {
+        val minimal = setOf(Palette.MINIMAL_DAY, Palette.MINIMAL_NIGHT)
+        return Palette.entries.filter { candidate -> candidate != current && !(current in minimal && candidate in minimal) }.random()
+    }
+
     fun handleSettingsCommand(command:SettingsCommand, spoken:Boolean):Boolean {
         settingsResult=null
         when(command) {
@@ -165,7 +170,23 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             SettingsCommand.ManageCategories->{nav.navigate("categories");return true}
             is SettingsCommand.AddCategory->{viewModel.prepareFeatureCommand(AppViewModel.PendingFeatureCommand("category_create",null,command.name,input));nav.navigate("categories");return true}
             is SettingsCommand.Brightness -> if(spoken) { scope.launch { viewModel.settingsRepo.setThemeMode(command.mode);settingsResult="حالت نمایش تغییر کرد.";input="" } } else settingsCommand=command
-            is SettingsCommand.Theme -> if(spoken) { scope.launch { val selected=command.palette?:Palette.entries.filter{it!=settings.palette}.random();viewModel.settingsRepo.setPalette(selected);settingsResult="تم تغییر کرد.";input="" } } else settingsCommand=command
+            is SettingsCommand.Theme -> if(spoken) { scope.launch { val selected=command.palette?:differentPalette(settings.palette);viewModel.settingsRepo.setPalette(selected);settingsResult="قالب برنامه تغییر کرد.";input="" } } else settingsCommand=command
+            is SettingsCommand.AmountsVisibility -> if(spoken) {
+                scope.launch {
+                    try {
+                        val widgetUpdated=viewModel.settingsRepo.setAmountsVisible(command.visible)
+                        val result=when {
+                            !widgetUpdated -> "تنظیم مبالغ ذخیره شد، اما بروزرسانی ویجت ناموفق بود؛ نمایش ویجت را بررسی کنید."
+                            command.visible -> "نمایش مبالغ خانه و ویجت فعال شد."
+                            else -> "مبالغ خانه و ویجت پنهان شدند."
+                        }
+                        settingsResult=result
+                        input=""
+                        answerSpeaker.speak(result)
+                    } catch (cancelled:CancellationException) { throw cancelled }
+                      catch (_:Exception) { settingsResult="تغییر نمایش مبالغ انجام نشد؛ دوباره تلاش کنید." }
+                }
+            } else settingsCommand=command
             else->settingsCommand=command
         }
         return true
@@ -623,7 +644,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             Text("• «قیمت طلا امروز چنده؟» — دریافت نرخ ۱۸ و ۲۴ عیار، مثقال و آبشده از منبع آنلاین")
             Text("• «مانده حساب بانک ملی چقدره؟» یا «هزینه و درآمد این ماه حساب ملی چقدره؟»")
             Text("• «جریمه پارس تیوفایو پلاک ۵۶ سین ۶۷۳ ایران ۷۳ چقدره؟» — جمع پیامک‌های ثبت‌شده، نه خلافی رسمی")
-            Text("• «تم را ساکورا کن»، «تم را عوض کن»، «تیره» یا «روشن»")
+            Text("• «قالب برنامه را اقیانوس کن»، «قالب را عوض کن»، «تیره» یا «روشن»")
+            Text("• «اعداد را پنهان کن» یا «اعداد را نشان بده» — نمایش مبالغ خانه و ویجت")
             Text("• «گزارش‌ها را باز کن»، «برو حساب‌ها»، «چک‌ها را نشان بده»، «تقویم مالی را باز کن»")
             Text("• صفحات: تراکنش‌ها، دسته‌بندی، بدهی، وام، چک، دارایی، خودرو، یادداشت، یادآوری، پیامک‌ها، خدمات شهروندی، بازار، پشتیبان، تنظیمات، ویجت و جست‌وجو")
             Text("• «امروز ۲۵۰ هزار تومان خوراک خریدم» یا «یک چک دریافت کردم» — بازکردن پیش‌نویس و تکمیل اطلاعات")
@@ -636,7 +658,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     settingsCommand?.let { command ->
         val description=when(command){
             is SettingsCommand.Brightness->"حالت نمایش برنامه به ${when(command.mode){ir.kharjyar.app.data.prefs.ThemeMode.DARK->"تیره";ir.kharjyar.app.data.prefs.ThemeMode.LIGHT->"روشن";else->"خودکار مطابق سیستم"}} تغییر کند؟"
-            is SettingsCommand.Theme->if(command.random)"یک تم متفاوت به‌صورت تصادفی انتخاب و اعمال شود؟" else "تم انتخاب‌شده روی کل برنامه اعمال شود؟"
+            is SettingsCommand.Theme->if(command.random)"یک قالب متفاوت به‌صورت تصادفی انتخاب و اعمال شود؟" else "قالب انتخاب‌شده روی برنامه اعمال شود؟"
+            is SettingsCommand.AmountsVisibility->if(command.visible) "نمایش مبالغ خانه و ویجت فعال شود؟" else "مبالغ خانه و ویجت پنهان شوند؟"
             is SettingsCommand.Currency->"واحد نمایش مبلغ‌ها به ${if(command.unit==ir.kharjyar.app.core.money.MoneyUnit.TOMAN)"تومان" else "ریال"} تغییر کند؟"
             is SettingsCommand.Font->"اندازه فونت برنامه ${if(command.exact==100)"به حالت استاندارد برگردد" else if(command.delta>0)"بزرگ‌تر شود" else "کوچک‌تر شود"}؟"
             is SettingsCommand.RenameCategory->"نام دسته‌بندی «${command.oldName}» به «${command.newName}» تغییر کند؟"
@@ -649,7 +672,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             scope.launch {
                 when(command){
                     is SettingsCommand.Brightness->viewModel.settingsRepo.setThemeMode(command.mode)
-                    is SettingsCommand.Theme->{val selected=command.palette?:Palette.entries.filter{it!=settings.palette}.random();viewModel.settingsRepo.setPalette(selected)}
+                    is SettingsCommand.Theme->{val selected=command.palette?:differentPalette(settings.palette);viewModel.settingsRepo.setPalette(selected)}
+                    is SettingsCommand.AmountsVisibility->{if(!viewModel.settingsRepo.setAmountsVisible(command.visible)) settingsResult="تنظیم مبالغ ذخیره شد، اما بروزرسانی ویجت ناموفق بود؛ نمایش ویجت را بررسی کنید."}
                     is SettingsCommand.Currency->viewModel.settingsRepo.setMoneyUnit(command.unit)
                     is SettingsCommand.Font->viewModel.settingsRepo.setAppFontScale(command.exact?:settings.appFontScale.plus(command.delta))
                     is SettingsCommand.RenameCategory->{

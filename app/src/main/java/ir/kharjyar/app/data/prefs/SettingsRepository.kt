@@ -322,9 +322,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDigitStyle(v: DigitStyle) = edit { it[Keys.DIGIT_STYLE] = v.name }
     suspend fun setCardShine(v: Boolean) = edit { it[Keys.CARD_SHINE] = v }
     suspend fun setAppFontScale(v: Int) = edit { it[Keys.APP_FONT_SCALE] = v.coerceIn(85, 130) }
-    suspend fun setAmountsVisible(v: Boolean) {
+    suspend fun setAmountsVisible(v: Boolean): Boolean {
         edit { it[Keys.AMOUNTS_VISIBLE] = v }
-        ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)
+        return ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)
     }
     suspend fun setShowHomeSummaryCard(v: Boolean) = edit { it[Keys.SHOW_HOME_SUMMARY_CARD] = v }
     suspend fun setBankFeePercent(v: Float) = edit { it[Keys.BANK_FEE_PERCENT] = v.coerceIn(0f,100f) }

@@ -77,12 +77,6 @@ private enum class WidgetElement(val label:String) { TITLE("نام برنامه"
    layoutMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
   }
   OutlinedButton(onClick={weatherOpen=true},modifier=Modifier.fillMaxWidth()){Text("تنظیمات هواشناسی")}
-  WidgetCard("نمایش اجزا") {
-   ToggleRow("نمایش نام برنامه","",settings.widgetShowTitle){apply{viewModel.settingsRepo.setWidgetShowTitle(it)}}
-   ToggleRow("نمایش ساعت","",settings.widgetShowClock){apply{viewModel.settingsRepo.setWidgetShowClock(it)}}
-   ToggleRow("نمایش تاریخ‌ها و هوا","",settings.widgetShowDates){apply{viewModel.settingsRepo.setWidgetShowDates(it)}}
-   ToggleRow("نمایش اعداد","",settings.widgetShowNumbers){apply{viewModel.settingsRepo.setWidgetShowNumbers(it)}}
-  }
   if(weatherOpen) AlertDialog(
    onDismissRequest={if(!saving) weatherOpen=false},
    title={Text("هواشناسی")},
@@ -115,6 +109,5 @@ private enum class WidgetElement(val label:String) { TITLE("نام برنامه"
 }
 
 @Composable private fun WidgetCard(title:String,content:@Composable ColumnScope.()->Unit){SkinCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text(title,style=MaterialTheme.typography.titleMedium);content()}}}
-@Composable private fun ToggleRow(title:String,subtitle:String,checked:Boolean,onChange:(Boolean)->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title);if(subtitle.isNotBlank())Text(subtitle,style=MaterialTheme.typography.bodySmall)};Switch(checked,onChange)}}
 fun widgetLayoutLabel(l:WidgetLayout)=when(l){WidgetLayout.ROYAL->"لوکس";WidgetLayout.MINIMAL->"مینیمال";WidgetLayout.PANELS->"پنل‌ها";WidgetLayout.STACKED->"ستونی";WidgetLayout.SPLIT->"دوبخشی";WidgetLayout.GLASS->"شیشه‌ای"}
 fun widgetContentLabel(c:WidgetContent)=when(c){WidgetContent.SUMMARY->"خلاصه ماه";WidgetContent.TODAY_EXPENSE->"برداشت امروز";WidgetContent.MONTH_EXPENSE->"برداشت ماه";WidgetContent.RECENT->"تراکنش‌های اخیر"}

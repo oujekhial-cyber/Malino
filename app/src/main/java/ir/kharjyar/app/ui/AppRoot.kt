@@ -163,9 +163,10 @@ fun AppRoot(
     onRequestBiometric: (onSuccess: () -> Unit) -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
+    val fontScalePreview by viewModel.appFontScalePreview.collectAsState()
     val locked by viewModel.locked.collectAsState()
 
-    KharjYarTheme(themeMode = settings.themeMode, palette = settings.palette, appFontScale = settings.appFontScale) {
+    KharjYarTheme(themeMode = settings.themeMode, palette = settings.palette, appFontScale = fontScalePreview ?: settings.appFontScale) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AppBackdrop {
@@ -370,6 +371,7 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    var checkImmersive by remember { mutableStateOf(false) }
 
     // پیش از باز کردن فرم، نوع تراکنش پرسیده می‌شود تا هر صفحه ساده‌تر بماند.
     var showDirectionChooser by rememberSaveable { mutableStateOf(false) }
@@ -403,6 +405,7 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
     ModalNavigationDrawer(
         modifier = Modifier,
         drawerState = drawerState,
+        gesturesEnabled = drawerGesturesEnabled(currentRoute, checkImmersive),
         scrimColor = Color.Black.copy(alpha = 0.55f),
         drawerContent = {
             ModalDrawerSheet(
@@ -576,8 +579,8 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                 composable("reviewImport?accountId={accountId}",arguments=listOf(navArgument("accountId"){type=NavType.LongType;defaultValue=-1L})){entry->BankSmsHubScreen(viewModel,navController,initialTab=1,initialAccountId=entry.arguments?.getLong("accountId")?.takeIf{it>0})}
                 composable("debts") { DebtsScreen(viewModel) }
                 composable("debts/{debtId}") { entry -> DebtsScreen(viewModel,entry.arguments?.getString("debtId")?.toLongOrNull()) }
-                composable("checks") { ChecksScreen(viewModel) }
-                composable("checks/{checkId}") { entry -> ChecksScreen(viewModel,entry.arguments?.getString("checkId")?.toLongOrNull()) }
+                composable("checks") { ChecksScreen(viewModel, onImmersiveChanged = { checkImmersive = it }) }
+                composable("checks/{checkId}") { entry -> ChecksScreen(viewModel,entry.arguments?.getString("checkId")?.toLongOrNull(), onImmersiveChanged = { checkImmersive = it }) }
                 composable("loans") { LoansScreen(viewModel) }
                 composable("loans/{loanId}/{installmentId}") { entry -> LoansScreen(viewModel,entry.arguments?.getString("loanId")?.toLongOrNull(),entry.arguments?.getString("installmentId")?.toLongOrNull()) }
                 composable("assets") { AssetsScreen(viewModel) }

@@ -84,6 +84,7 @@ import ir.kharjyar.app.data.db.AccountType
 import ir.kharjyar.app.ui.theme.AllSkins
 import ir.kharjyar.app.ui.theme.AppSkin
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private fun formatFeePercent(value:Float):String=value.toString().trimEnd('0').trimEnd('.').let{if(it.startsWith("0."))it.removePrefix("0") else it}
 
@@ -92,6 +93,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsState()
+    val fontScalePreview by viewModel.appFontScalePreview.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val blockedSenders by viewModel.blockedSenders.collectAsState()
 
@@ -158,7 +160,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                     }
                 }
             )
-            var fontScaleDraft by remember(settings.appFontScale) { mutableStateOf(settings.appFontScale.toFloat()) }
+            val fontScaleDraft = fontScalePreview ?: settings.appFontScale
             HorizontalDivider()
             Text("اندازه متن و اعداد", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -168,15 +170,14 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
             )
             Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
             ZoomSlider(
-                value = fontScaleDraft,
-                onValueChange = { fontScaleDraft = it },
+                value = fontScaleDraft.toFloat(),
+                onValueChange = { viewModel.previewAppFontScale(it.roundToInt()) },
                 valueRange = 85f..130f,
-                steps = 8,
-                valueLabel = "${Digits.toPersian(fontScaleDraft.toInt().toString())}٪",
+                valueLabel = "${Digits.toPersian(fontScaleDraft.toString())}٪",
                 accessibilityLabel = "اندازه متن و اعداد",
-                onValueChangeFinished = { scope.launch { viewModel.settingsRepo.setAppFontScale(fontScaleDraft.toInt()) } }
+                onValueChangeFinished = { viewModel.commitAppFontScale() }
             )
-            TextButton(onClick = { fontScaleDraft = 100f; scope.launch { viewModel.settingsRepo.setAppFontScale(100) } }) { Text("اندازه استاندارد") }
+            TextButton(onClick = { viewModel.previewAppFontScale(100); viewModel.commitAppFontScale() }) { Text("اندازه استاندارد") }
             HorizontalDivider()
             NavRow("تنظیمات ویجت") { nav.navigate("widgetSettings") }
         }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -112,6 +113,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<AppSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    private val fontScaleController = FontScalePreviewController(
+        viewModelScope, settings.map { it.appFontScale }, settingsRepo::setAppFontScale
+    )
+    val appFontScalePreview: StateFlow<Int?> = fontScaleController.preview
+    fun previewAppFontScale(value: Int) = fontScaleController.preview(value)
+    fun commitAppFontScale() = fontScaleController.commit()
 
     val accounts: StateFlow<List<AccountEntity>> = repo.accountDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
