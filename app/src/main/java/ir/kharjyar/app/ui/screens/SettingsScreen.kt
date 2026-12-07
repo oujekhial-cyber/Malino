@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -78,11 +79,13 @@ import ir.kharjyar.app.ui.components.BankLogo
 import ir.kharjyar.app.ui.components.bankCardColor
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Email
 import ir.kharjyar.app.ui.components.ComboBox
 import ir.kharjyar.app.data.db.AccountType
 import ir.kharjyar.app.ui.theme.AllSkins
 import ir.kharjyar.app.ui.theme.AppSkin
+import ir.kharjyar.app.ui.theme.LocalUnscaledDensity
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -169,13 +172,10 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
-            ZoomSlider(
-                value = fontScaleDraft.toFloat(),
-                onValueChange = { viewModel.previewAppFontScale(it.roundToInt()) },
-                valueRange = 85f..130f,
-                valueLabel = "${Digits.toPersian(fontScaleDraft.toString())}٪",
-                accessibilityLabel = "اندازه متن و اعداد",
-                onValueChangeFinished = { viewModel.commitAppFontScale() }
+            LiveFontScaleSlider(
+                value = fontScaleDraft,
+                onPreview = { viewModel.previewAppFontScale(it) },
+                onFinished = { viewModel.commitAppFontScale() }
             )
             TextButton(onClick = { viewModel.previewAppFontScale(100); viewModel.commitAppFontScale() }) { Text("اندازه استاندارد") }
             HorizontalDivider()
@@ -399,11 +399,6 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("جلوگیری از اسکرین‌شات", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "ضبط صفحه و اسکرین‌شات مسدود می‌شود و پیش‌نمایش برنامه در فهرست اخیر خالی می‌ماند",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 Switch(
                     checked = settings.secureScreen,
@@ -424,16 +419,37 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                             // فعال‌سازی قفل نیازمند تأیید هویت است
                             if (activity != null && activity.canUseBiometric()) {
                                 activity.authenticate {
-                                    scope.launch { viewModel.settingsRepo.setAppLock(true) }
+                                    scope.launch {
+                                        viewModel.settingsRepo.setAppLock(true)
+                                        if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                            Toast.makeText(context, "قفل فعال شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                 }
                             }
                         } else {
-                            scope.launch { viewModel.settingsRepo.setAppLock(false) }
+                            scope.launch {
+                                viewModel.settingsRepo.setAppLock(false)
+                                if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                    Toast.makeText(context, "قفل غیرفعال شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     }
                 )
             }
             if (settings.appLockEnabled) {
+                WidgetNumbersLockSetting(
+                    checked = settings.widgetShowNumbersWhenLocked,
+                    onCheckedChange = { show ->
+                        scope.launch {
+                            viewModel.settingsRepo.setWidgetShowNumbersWhenLocked(show)
+                            if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                Toast.makeText(context, "تنظیم ذخیره شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                )
                 Text("زمان قفل پس از خروج", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0 to "فوری", 60 to "۱ دقیقه", 300 to "۵ دقیقه").forEach { (sec, label) ->
@@ -445,11 +461,6 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                     }
                 }
             }
-            Text(
-                "قفل برنامه فقط رابط کاربری را می‌بندد و جایگزین رمزنگاری دیتابیس نیست.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         }
 
@@ -489,6 +500,43 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     }
 }
 
+
+/** Applies whenever app lock is enabled, including while the app is temporarily unlocked. */
+@Composable
+internal fun WidgetNumbersLockSetting(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("نمایش مبالغ ویجت با قفل برنامه", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "با خاموش بودن این گزینه، تا وقتی قفل برنامه فعال است مبالغ در ویجت پنهان می‌مانند. تنظیم نمایش مبالغ هم رعایت می‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.testTag("widget-numbers-with-lock"))
+    }
+}
+
+/** Keep the touch handler at system density while the rest of the app rescales live.
+ * Changing a pointer node's density cancels an active gesture in Compose. */
+@Composable
+internal fun LiveFontScaleSlider(value: Int, onPreview: (Int) -> Unit, onFinished: () -> Unit) {
+    val systemDensity = LocalUnscaledDensity.current ?: LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides systemDensity) {
+        ZoomSlider(
+            value = value.toFloat(),
+            onValueChange = { onPreview(it.roundToInt()) },
+            valueRange = 85f..130f,
+            valueLabel = "${Digits.toPersian(value.toString())}٪",
+            accessibilityLabel = "اندازه متن و اعداد",
+            onValueChangeFinished = onFinished
+        )
+    }
+}
 
 /** Three explicit choices; system mode follows Android's current day/night configuration. */
 @Composable

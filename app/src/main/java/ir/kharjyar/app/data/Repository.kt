@@ -370,12 +370,12 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     accountId = accountId,
                     amountRial = chosen.amountRial,
                     direction = direction,
-                    nature = if(interestDeposit) TxNature.INCOME else TxNature.UNKNOWN,
+                    nature = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.ordinaryNature(direction),
                     categoryId = suggestedCategory,
                     description = if(interestDeposit) "سود واریزشده سپرده" else "",
                     occurredAt = occurredAt,
                     recordedAt = now(),
-                    timeIsApproximate = chosen.occurredAtMillis == null,
+                    timeIsApproximate = chosen.occurredAtMillis == null || chosen.dateText == null || chosen.timeText == null,
                     source = TxSource.SMS,
                     smsId = sms.id,
                     status = TxStatus.PENDING,
@@ -408,20 +408,28 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
     /** Called inside the SMS write transaction; never rewrites confirmed or edited rows. */
     private suspend fun suggestVerifiedSmsTransfer(newId: Long) {
         val tx = txDao.byId(newId) ?: return
-        if (tx.refNumber.isBlank() || tx.nature != TxNature.UNKNOWN || !tx.affectsBalanceWhilePending) return
+        if (tx.source != TxSource.SMS || tx.status != TxStatus.PENDING || tx.userEdited ||
+            tx.transferGroupId != null || !tx.affectsBalanceWhilePending) return
+        // Existing unedited drafts get the same default as newly received SMS messages.
+        if (tx.nature == TxNature.UNKNOWN) {
+            txDao.update(tx.copy(nature = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.ordinaryNature(tx.direction)))
+        }
         val activeAccountIds = accountDao.allOnce().filter { !it.archived }.map { it.id }.toSet()
         val window = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.WINDOW_MS
         val rows = txDao.findSmsTransferCandidates(tx.amountRial, tx.occurredAt - window, tx.occurredAt + window)
             .filter { it.accountId in activeAccountIds }
         val evidence = rows.mapNotNull { row ->
-            val body = row.smsId?.let { smsDao.byId(it)?.body } ?: return@mapNotNull null
-            ir.kharjyar.app.core.transfer.SmsTransferEvidence(row, body)
+            val sms = row.smsId?.let { smsDao.byId(it) } ?: return@mapNotNull null
+            // Older drafts may mark a date without a time as exact; verify the original extraction.
+            val extracted = sms.extractionJson?.let { ExtractionResult.fromJson(it) } ?: return@mapNotNull null
+            if (extracted.dateText == null || extracted.timeText == null || extracted.occurredAtMillis != row.occurredAt) return@mapNotNull null
+            ir.kharjyar.app.core.transfer.SmsTransferEvidence(row, sms.body)
         }
         val otherId = ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.match(newId, evidence) ?: return
         val other = txDao.byId(otherId) ?: return
         val group = transferDao.insert(TransferGroupEntity(createdAt=now(), incomplete=false,
             note=ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE))
-        txDao.update(tx.copy(nature=TxNature.TRANSFER, categoryId=null, transferGroupId=group))
+        txDao.update((txDao.byId(newId) ?: return).copy(nature=TxNature.TRANSFER, categoryId=null, transferGroupId=group))
         txDao.update(other.copy(nature=TxNature.TRANSFER, categoryId=null, transferGroupId=group))
     }
 
@@ -509,9 +517,9 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     val remaining = txDao.allOnce().filter { it.id != id && it.id !in removed && it.transferGroupId == group.id }
                     if (remaining.isNotEmpty()) {
                         remaining.filter { it.status == TxStatus.PENDING && !it.userEdited }
-                            .forEach { txDao.update(it.copy(nature=TxNature.UNKNOWN, transferGroupId=null)) }
+                            .forEach { txDao.update(it.copy(nature=ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.ordinaryNature(it.direction), transferGroupId=null)) }
                         if (tx.status == TxStatus.PENDING && !tx.userEdited) {
-                            tx = tx.copy(nature=TxNature.UNKNOWN, transferGroupId=null)
+                            tx = tx.copy(nature=ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.ordinaryNature(tx.direction), transferGroupId=null)
                             txDao.update(tx)
                         }
                         transferDao.update(group.copy(incomplete=true))
@@ -596,7 +604,7 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                 val others = txDao.allOnce().filter { it.id != tx.id && it.transferGroupId == oldGroup.id }
                 if (oldGroup.note == ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE) {
                     others.filter { it.status == TxStatus.PENDING && !it.userEdited }.forEach {
-                        txDao.update(it.copy(nature=TxNature.UNKNOWN, transferGroupId=null))
+                        txDao.update(it.copy(nature=ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.ordinaryNature(it.direction), transferGroupId=null))
                     }
                 }
                 transferDao.update(oldGroup.copy(incomplete=true))

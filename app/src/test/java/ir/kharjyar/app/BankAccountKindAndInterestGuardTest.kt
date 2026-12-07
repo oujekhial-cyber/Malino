@@ -25,7 +25,7 @@ class BankAccountKindAndInterestGuardTest {
  }
  @Test fun repositoryMarksInterestAsIncomeAndInvestmentCategory(){
   val source=File("src/main/java/ir/kharjyar/app/data/Repository.kt").readText()
-  assertTrue(source.contains("nature = if(interestDeposit) TxNature.INCOME"))
+  assertTrue(source.contains("interestDeposit =") && source.contains("ordinaryNature(direction)"))
   assertTrue(source.contains("سود و سرمایه‌گذاری"))
   assertTrue(source.contains("سود واریزشده سپرده"))
  }

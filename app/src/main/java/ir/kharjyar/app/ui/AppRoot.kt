@@ -230,35 +230,6 @@ private fun AutoPinWidget(viewModel: AppViewModel, settings: ir.kharjyar.app.dat
     }
 }
 
-@Composable
-private fun LockScreen(onUnlockRequest: () -> Unit) {
-    LaunchedEffect(Unit) { onUnlockRequest() }
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Filled.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            "خرج‌یار قفل است",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 16.dp)
-        )
-        Text(
-            "اطلاعات مالی تا تأیید هویت نمایش داده نمی‌شوند",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-        Button(onClick = onUnlockRequest) { Text("باز کردن قفل") }
-    }
-}
-
 private data class DrawerEntry(
     val route: String,
     val label: String,

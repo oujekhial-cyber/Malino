@@ -192,7 +192,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         }
 
         if (autoTransferSuggestion && isPending) {
-            Text("پیشنهاد انتقال بین حساب‌های خودم: دو پیامک با مبلغ، جهت مخالف و شماره پیگیری یکسان پیدا شد. پیش از تأیید بررسی کنید.",
+            Text("پیشنهاد انتقال بین حساب‌های خودم: دو پیامک با مبلغ یکسان، جهت مخالف و زمان یکسان در حساب‌های متفاوت پیدا شد. پیش از تأیید بررسی کنید.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         AccountPicker(accounts.filter { !it.archived || it.id == t.accountId }, accountId) { financialFieldsEdited = true; accountId = it }

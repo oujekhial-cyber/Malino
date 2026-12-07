@@ -509,6 +509,9 @@ fun skinOf(palette: Palette): AppSkin = when (palette) {
 
 val LocalAppSkin: ProvidableCompositionLocal<AppSkin> = compositionLocalOf { SakuraSkin }
 
+/** Android's density before the app-specific text multiplier is applied. */
+val LocalUnscaledDensity = compositionLocalOf<Density?> { null }
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun KharjYarTheme(
@@ -560,7 +563,7 @@ fun KharjYarTheme(
         density = systemDensity.density,
         fontScale = systemDensity.fontScale * (appFontScale.coerceIn(85, 130) / 100f)
     )
-    CompositionLocalProvider(LocalAppSkin provides skin, LocalDensity provides scaledDensity) {
+    CompositionLocalProvider(LocalAppSkin provides skin, LocalUnscaledDensity provides systemDensity, LocalDensity provides scaledDensity) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography(),

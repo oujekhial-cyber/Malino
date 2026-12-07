@@ -28,9 +28,9 @@ class VerifiedSmsTransferIntegrationTest {
         return (repo.processWithAccount(db.smsDao().byId(smsId)!!,account) as Repository.ProcessOutcome.DraftReady).txId
     }
     @Test fun bothDraftsBecomeTransferAndUserCanRejectOneSide() = runBlocking {
-        val out=draft(a,"out","برداشت انتقال وجه\nمبلغ: 1,250,000 ریال\nپیگیری: 123456789",1_000_000)
-        assertEquals(TxNature.UNKNOWN,db.transactionDao().byId(out)!!.nature)
-        val incoming=draft(b,"in","واریز انتقال وجه\nمبلغ: 1,250,000 ریال\nپیگیری: 123456789",1_001_000)
+        val out=draft(a,"out","برداشت\nمبلغ: 1,250,000 ریال\nتاریخ: 1403/02/15 ساعت: 10:30",1_000_000)
+        assertEquals(TxNature.EXPENSE,db.transactionDao().byId(out)!!.nature)
+        val incoming=draft(b,"in","واریز\nمبلغ: 1,250,000 ریال\nتاریخ: 1403/02/15 ساعت: 10:30",1_001_000)
         val first=db.transactionDao().byId(out)!!; val second=db.transactionDao().byId(incoming)!!
         assertEquals(TxNature.TRANSFER,first.nature);assertEquals(TxNature.TRANSFER,second.nature)
         assertNotNull(first.transferGroupId);assertEquals(first.transferGroupId,second.transferGroupId)
@@ -38,12 +38,12 @@ class VerifiedSmsTransferIntegrationTest {
         repo.confirmTransaction(out,a,first.amountRial,first.direction,TxNature.EXPENSE,null,"",first.occurredAt)
         assertEquals(TxNature.EXPENSE,db.transactionDao().byId(out)!!.nature)
         assertNull(db.transactionDao().byId(out)!!.transferGroupId)
-        assertEquals(TxNature.UNKNOWN,db.transactionDao().byId(incoming)!!.nature)
+        assertEquals(TxNature.INCOME,db.transactionDao().byId(incoming)!!.nature)
         assertNull(db.transactionDao().byId(incoming)!!.transferGroupId)
     }
     @Test fun confirmationPreservesPairAndDoesNotCreateDuplicateTransactions() = runBlocking {
-        val out=draft(a,"out","برداشت انتقال وجه\nمبلغ: 1,250,000 ریال\nپیگیری: 123456789",1_000_000)
-        val incoming=draft(b,"in","واریز انتقال وجه\nمبلغ: 1,250,000 ریال\nپیگیری: 123456789",1_001_000)
+        val out=draft(a,"out","برداشت\nمبلغ: 1,250,000 ریال\nتاریخ: 1403/02/15 ساعت: 10:30",1_000_000)
+        val incoming=draft(b,"in","واریز\nمبلغ: 1,250,000 ریال\nتاریخ: 1403/02/15 ساعت: 10:30",1_001_000)
         val first=db.transactionDao().byId(out)!!; val group=first.transferGroupId
         repo.confirmTransaction(out,a,first.amountRial,first.direction,TxNature.TRANSFER,null,"",first.occurredAt)
         assertEquals(group,db.transactionDao().byId(out)!!.transferGroupId)
