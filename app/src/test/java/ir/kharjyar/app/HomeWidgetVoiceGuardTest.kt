@@ -35,7 +35,7 @@ class HomeWidgetVoiceGuardTest {
         assertTrue(screen.contains("VoiceCaptureDialog("))
         assertTrue(screen.contains("description.trimEnd() + \" \" + text"))
         assertTrue(screen.contains("voiceError"))
-        assertTrue(screen.contains("پردازش گفتار ممکن است"))
+        assertFalse(screen.contains("گفتار به توضیحات اضافه می‌شود"))
         assertTrue(screen.contains("viewModel.repo.confirmTransaction("))
     }
 }
