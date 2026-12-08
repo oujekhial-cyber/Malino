@@ -160,19 +160,25 @@ import kotlinx.coroutines.launch
 fun AppRoot(
     viewModel: AppViewModel,
     initialDestination: String?,
-    onRequestBiometric: (onSuccess: () -> Unit) -> Unit
+    onRequestBiometric: (onSuccess: () -> Unit) -> Unit,
+    onRequestDeviceCredential: (onSuccess: () -> Unit) -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
     val fontScalePreview by viewModel.appFontScalePreview.collectAsState()
     val locked by viewModel.locked.collectAsState()
+    val securityReady by viewModel.securityReady.collectAsState()
 
     KharjYarTheme(themeMode = settings.themeMode, palette = settings.palette, appFontScale = fontScalePreview ?: settings.appFontScale) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AppBackdrop {
                     when {
+                        !securityReady -> Box(Modifier.fillMaxSize())
+                        locked -> LockScreen(
+                            onUnlockRequest = { onRequestBiometric { viewModel.unlock() } },
+                            onDeviceCredentialRequest = { onRequestDeviceCredential { viewModel.unlock() } }
+                        )
                         !settings.onboardingDone -> OnboardingScreen(viewModel)
-                        locked -> LockScreen(onUnlockRequest = { onRequestBiometric { viewModel.unlock() } })
                         else -> {
                             AutoPinWidget(viewModel, settings)
                             MainScaffold(viewModel, initialDestination)

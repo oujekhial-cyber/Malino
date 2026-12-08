@@ -426,6 +426,8 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                                         }
                                     }
                                 }
+                            } else {
+                                Toast.makeText(context, "ابتدا قفل صفحه یا اثر انگشت را در تنظیمات گوشی فعال کنید.", Toast.LENGTH_LONG).show()
                             }
                         } else {
                             scope.launch {

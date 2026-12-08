@@ -237,7 +237,6 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 Icon(Icons.Filled.Mic, contentDescription = null)
                 Text("گفتن توضیحات تراکنش")
             }
-            Text("گفتار به توضیحات اضافه می‌شود؛ مبلغ و سایر اطلاعات پیامک تغییر نمی‌کنند. پردازش گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت انجام شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             voiceError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
         OutlinedTextField(

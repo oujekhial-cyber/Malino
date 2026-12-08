@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,71 +30,70 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** The system prompt performs authentication; this screen never renders private app data. */
+/** Only the system authentication result unlocks; the backdrop contains no private data. */
 @Composable
-internal fun LockScreen(onUnlockRequest: () -> Unit) {
+internal fun LockScreen(onUnlockRequest: () -> Unit, onDeviceCredentialRequest: () -> Unit) {
     LaunchedEffect(Unit) { onUnlockRequest() }
     val ink = Color(0xFF332746)
-    val shape = RoundedCornerShape(34.dp)
-    Box(
-        Modifier.fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFFF3CBD2), Color(0xFFB7A5C5), Color(0xFF8276A8))))
-            .safeDrawingPadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        // Abstract decoration only: no financial values are composed behind the lock.
-        Box(Modifier.align(Alignment.TopStart).padding(24.dp).size(130.dp)
-            .background(Color.White.copy(alpha = .10f), CircleShape))
-        Box(Modifier.align(Alignment.BottomEnd).padding(20.dp).size(190.dp)
-            .background(Color(0xFFF8CAD1).copy(alpha = .16f), CircleShape))
+    val shape = RoundedCornerShape(32.dp)
+    Box(Modifier.fillMaxSize().background(Color(0xFFF3E9EF))) {
+        LockDashboardBackdrop()
+        Box(Modifier.fillMaxSize().background(Color(0xFFF6EFF5).copy(alpha = .30f)))
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                    .shadow(18.dp, shape)
+                    .shadow(22.dp, shape, ambientColor = Color(0xFF5C4D73), spotColor = Color(0xFF5C4D73))
                     .clip(shape)
-                    .background(Brush.linearGradient(listOf(Color(0xFFF8E4E9), Color(0xFFD5C7DE), Color(0xFFC2B6D0))))
-                    .border(1.dp, Color.White.copy(alpha = .65f), shape)
-                    .padding(horizontal = 24.dp, vertical = 34.dp),
+                    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .72f), Color(0xFFDCD1E3).copy(alpha = .72f), Color.White.copy(alpha = .62f))))
+                    .border(1.5.dp, Color.White.copy(alpha = .85f), shape)
+                    .padding(horizontal = 24.dp, vertical = 30.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier.size(104.dp).background(Color.White.copy(alpha = .35f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = .6f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(68.dp), tint = Color(0xFF765C91))
-                }
-                Spacer(Modifier.height(24.dp))
+                Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(74.dp), tint = Color(0xFF765C91))
+                Spacer(Modifier.height(22.dp))
                 Text("ورود امن به خرج‌یار", style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                Text("برای ورود، هویت خود را با اثر انگشت، چهره یا رمز دستگاه تأیید کنید.",
+                Text("با اثر انگشت، چهره یا رمز، پین و الگوی گوشی وارد شوید.",
                     style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = .86f), textAlign = TextAlign.Center)
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(24.dp))
                 Box(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
                         .background(Brush.horizontalGradient(listOf(Color(0xFF756497), Color(0xFFB46E85))))
                         .clickable(role = Role.Button, onClick = onUnlockRequest)
-                        .testTag("lock-authenticate")
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .testTag("lock-authenticate").padding(horizontal = 20.dp, vertical = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("تأیید هویت و ورود", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
+                        .border(1.dp, ink.copy(alpha = .35f), RoundedCornerShape(50))
+                        .clickable(role = Role.Button, onClick = onDeviceCredentialRequest)
+                        .testTag("lock-device-credential").padding(horizontal = 12.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("ورود با رمز یا الگوی گوشی", style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(20.dp))
                 Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp), tint = ink.copy(alpha = .7f))
@@ -100,6 +101,39 @@ internal fun LockScreen(onUnlockRequest: () -> Unit) {
                 Text("اطلاعات مالی تا تأیید هویت نمایش داده نمی‌شوند",
                     style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = .78f), textAlign = TextAlign.Center)
             }
+        }
+    }
+}
+
+/** Dashboard-like shapes are deliberately synthetic: blur is not a security boundary. */
+@Composable
+private fun LockDashboardBackdrop() {
+    val round = RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxSize().clearAndSetSemantics {}.blur(16.dp)
+        .background(Brush.verticalGradient(listOf(Color(0xFFF0C5D0), Color(0xFFF5F2F8), Color(0xFFE3DAED))))
+        .padding(horizontal = 22.dp, vertical = 54.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            repeat(4) { Box(Modifier.size(22.dp).background(Color(0xFF786B8F), CircleShape)) }
+        }
+        Row(Modifier.fillMaxWidth().height(135.dp).background(Color.White.copy(alpha = .8f), round).padding(14.dp)) {
+            Box(Modifier.width(105.dp).fillMaxSize(.95f).background(Color(0xFFD98F9D), round))
+            Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) { Box(Modifier.fillMaxWidth(if (it == 2) .6f else .9f).height(12.dp).background(Color(0xFF9D8FA9), round)) }
+            }
+        }
+        repeat(3) {
+            Row(Modifier.fillMaxWidth().height(106.dp).background(Color.White.copy(alpha = .8f), round).padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(Modifier.size(54.dp).background(if (it == 1) Color(0xFF8D7EA7) else Color(0xFFE1A4AC), round))
+                Column(Modifier.weight(1f).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.fillMaxWidth(.85f).height(10.dp).background(Color(0xFF9D8FA9), round))
+                    Box(Modifier.fillMaxWidth(.55f).height(10.dp).background(Color(0xFFB9ACBC), round))
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+            repeat(5) { Box(Modifier.size(28.dp).background(Color(0xFF8B7B98), CircleShape)) }
         }
     }
 }
