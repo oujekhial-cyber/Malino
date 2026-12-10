@@ -34,3 +34,21 @@ internal fun voiceBarHeight(position: Float, phase: Float, level: Float, layer: 
     val motion = .78f + .22f * sin(p + x * 12f + layer * 1.2f)
     return (.018f + envelope * variation * motion * (.07f + .64f * loudness)).coerceIn(.018f, .78f)
 }
+
+/** Display-only sensitivity curve; recognizer and silence detection are unchanged. */
+internal fun voiceVisualLevel(rmsDb: Float): Float {
+    if (!rmsDb.isFinite()) return 0f
+    val normalized = ((rmsDb + 4f) / 12f).coerceIn(0f, 1f)
+    return kotlin.math.sqrt(normalized)
+}
+
+/** Neon filament shape, with stable endpoints and a periodic animation. */
+internal fun neonFilament(position: Float, phase: Float, level: Float, layer: Int): Float {
+    val x = position.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val p = phase.takeIf { it.isFinite() } ?: 0f
+    val loudness = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val t = (2 * PI).toFloat()
+    val wave = .68f * sin(t * 2f * x - p + layer * .9f) +
+        .32f * sin(t * 3f * x + p + layer * .65f)
+    return voiceWaveEnvelope(x) * (.018f + .34f * loudness) * wave
+}

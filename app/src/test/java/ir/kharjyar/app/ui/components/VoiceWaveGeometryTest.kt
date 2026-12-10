@@ -31,4 +31,22 @@ class VoiceWaveGeometryTest {
   assertTrue(voiceBarHeight(.5f, 0f, 1f, 0) > voiceBarHeight(.5f, 0f, 0f, 0) * 2f)
   assertTrue(voiceBarHeight(Float.NaN, Float.NaN, Float.NaN, 0).isFinite())
  }
+ @Test fun visualSensitivityIsHigherForQuietSoundsAndHandlesBadValues() {
+  assertEquals(0f, voiceVisualLevel(-8f), .0001f)
+  assertTrue(voiceVisualLevel(-1f) > ((-1f + 2f) / 12f))
+  assertTrue(voiceVisualLevel(1f) > voiceVisualLevel(-1f))
+  assertEquals(1f, voiceVisualLevel(100f), .0001f)
+  assertEquals(0f, voiceVisualLevel(Float.NaN), .0001f)
+ }
+ @Test fun neonFilamentsRespondSmoothlyAndStayFinite() {
+  for (i in 0..100) for (layer in 0..3) {
+   val x=i/100f
+   val y=neonFilament(x,0f,.7f,layer)
+   assertTrue(y.isFinite() && kotlin.math.abs(y) <= .36f)
+   assertEquals(y,neonFilament(x,(2*kotlin.math.PI).toFloat(),.7f,layer),.00001f)
+  }
+  assertEquals(0f,neonFilament(0f,1f,1f,0),.00001f)
+  assertEquals(0f,neonFilament(1f,1f,1f,0),.00001f)
+  assertTrue(neonFilament(Float.NaN,Float.NaN,Float.NaN,0).isFinite())
+ }
 }

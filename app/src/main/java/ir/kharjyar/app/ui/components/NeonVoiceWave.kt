@@ -8,63 +8,51 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
-/** A transparent field of illuminated, rounded cylinders reacting to speech RMS. */
+/** Transparent luminous filaments, animated by the recognizer's display-only RMS level. */
 @Composable
 internal fun NeonVoiceWave(level: Float, phase: Float, modifier: Modifier = Modifier) {
     val target = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-    val smoothLevel by animateFloatAsState(targetValue = target, animationSpec = tween(140), label = "voice-level")
+    val smoothLevel by animateFloatAsState(targetValue = target, animationSpec = tween(90), label = "voice-level")
     Canvas(modifier.fillMaxWidth().height(145.dp).testTag("voice-neon-wave")) {
         val w = size.width
         val h = size.height
-        val centerY = h * .5f
-        val count = 55
-        val spacing = w / (count + 1)
-        val radius = (spacing * .36f).coerceAtLeast(1.dp.toPx())
+        val center = h / 2f
         val cycle = phase.takeIf { it.isFinite() } ?: 0f
-        // No background or solid panel: only a thin luminous spine and the bars are drawn.
-        drawLine(
-            brush = Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFD72598).copy(alpha = .36f), Color(0xFF7545C7).copy(alpha = .35f), Color.Transparent)),
-            start = Offset(0f, centerY), end = Offset(w, centerY), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round
-        )
-        // Rear row is smaller and offset, giving depth without a bitmap or opaque backdrop.
-        for (layer in 1 downTo 0) {
-            for (i in 0 until count) {
-                val x = (i + 1f) / (count + 1f)
-                val depth = if (layer == 1) .68f else 1f
-                val width = radius * 2f * depth
-                val height = (h * voiceBarHeight(x, cycle, smoothLevel, layer) * depth).coerceAtLeast(width)
-                val left = w * x - width / 2f + if (layer == 1) spacing * .32f else 0f
-                val top = centerY - height / 2f - if (layer == 1) 2.dp.toPx() else 0f
-                val corner = CornerRadius(width / 2f, width / 2f)
-                val shift = ((x - .36f) / .64f).coerceIn(0f, 1f)
-                val body = lerp(Color(0xFFEF2A99), Color(0xFF754EE2), shift)
-                val shadow = lerp(Color(0xFF711357), Color(0xFF332176), shift)
-                val highlight = lerp(Color(0xFFFFB9E9), Color(0xFFDAC8FF), shift)
-                // Displaced translucent shadow, dark rim, colored cylinder and narrow highlight.
-                drawRoundRect(color = shadow.copy(alpha = if (layer == 1) .20f else .30f),
-                    topLeft = Offset(left + width * .28f, top + 2.dp.toPx()), size = Size(width, height), cornerRadius = corner)
-                drawRoundRect(brush = Brush.horizontalGradient(
-                    0f to shadow, .24f to body, .56f to body, 1f to shadow,
-                    startX = left, endX = left + width),
-                    topLeft = Offset(left, top), size = Size(width, height), cornerRadius = corner,
-                    alpha = if (layer == 1) .72f else 1f)
-                drawRoundRect(brush = Brush.verticalGradient(
-                    listOf(highlight.copy(alpha = .9f), highlight.copy(alpha = .22f), Color.Transparent),
-                    startY = top, endY = top + height),
-                    topLeft = Offset(left + width * .18f, top + width * .16f),
-                    size = Size((width * .22f).coerceAtLeast(.6f), (height - width * .32f).coerceAtLeast(.6f)),
-                    cornerRadius = CornerRadius(width * .12f), alpha = if (layer == 1) .55f else .9f)
+        val neon = Brush.horizontalGradient(
+            listOf(Color.Transparent, Color(0xFF8A40EA), Color(0xFFEE299F), Color(0xFF744BEE), Color(0xFF00B7D4), Color.Transparent), endX = w)
+        val bright = Brush.horizontalGradient(
+            listOf(Color.Transparent, Color(0xFFD7A4FF), Color(0xFFFFC1E4), Color(0xFFE1C7FF), Color(0xFFB7F7FF), Color.Transparent), endX = w)
+        // Draw no rectangle, image or opaque background: the dialog remains visible underneath.
+        drawLine(neon, Offset(0f, center), Offset(w, center), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round, alpha = .12f)
+        val steps = 100
+        for (layer in 3 downTo 0) {
+            val path = Path().apply {
+                for (i in 0..steps) {
+                    val x = i.toFloat() / steps
+                    val y = center + h * neonFilament(x, cycle, smoothLevel, layer)
+                    if (i == 0) moveTo(0f, y) else lineTo(w * x, y)
+                }
             }
+            drawPath(path, brush = neon, alpha = if (layer == 0) .12f else .06f, style = Stroke(14.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(path, brush = neon, alpha = if (layer == 0) .40f else .20f, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(path, brush = neon, alpha = if (layer == 0) .95f else .52f, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(path, brush = bright, alpha = if (layer == 0) .95f else .48f, style = Stroke(.75.dp.toPx(), cap = StrokeCap.Round))
+        }
+        // A few light glints sit on the leading filament and move with the sound, not the background.
+        for (x in listOf(.28f, .50f, .73f)) {
+            val point = Offset(w * x, center + h * neonFilament(x, cycle, smoothLevel, 0))
+            val glowRadius = (3f + 3f * smoothLevel).dp.toPx()
+            drawCircle(brush = Brush.radialGradient(listOf(Color(0xFFFFD8F2).copy(alpha = .45f), Color.Transparent), center = point, radius = glowRadius), radius = glowRadius, center = point)
+            drawCircle(color = Color.White.copy(alpha = .72f), radius = .8.dp.toPx(), center = point)
         }
     }
 }

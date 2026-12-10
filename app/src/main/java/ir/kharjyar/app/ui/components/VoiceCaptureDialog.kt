@@ -54,6 +54,7 @@ internal class VoiceRecognitionSession(
     private val context: android.content.Context,
     private val onLevel: (Float) -> Unit,
     private val onStatus: (String) -> Unit,
+    private val onPartial: (String) -> Unit,
     private val onResult: (String) -> Unit,
     private val onError: (String) -> Unit,
     private val onSilence: () -> Unit
@@ -74,6 +75,7 @@ internal class VoiceRecognitionSession(
             onError("سرویس تبدیل گفتار به متن در دسترس نیست؛ لطفاً تایپ کنید.")
             return
         }
+        onPartial("")
         active = true; speechStarted = false; firstReady = false
         deadline = SystemClock.elapsedRealtime() + VOICE_SILENCE_TIMEOUT_MS
         handler.postDelayed(startupTimeout, 10_000L)
@@ -108,7 +110,7 @@ internal class VoiceRecognitionSession(
                     onLevel(0f); onStatus("در حال تبدیل گفتار…")
                     handler.postDelayed(resultTimeout, 10_000L)
                 }
-                override fun onRmsChanged(rmsdB: Float) { if (valid() && rmsdB.isFinite()) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
+                override fun onRmsChanged(rmsdB: Float) { if (valid() && rmsdB.isFinite()) onLevel(voiceVisualLevel(rmsdB)) }
                 override fun onResults(results: Bundle?) {
                     if (!valid()) return
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
@@ -128,13 +130,18 @@ internal class VoiceRecognitionSession(
                     })
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (!valid()) return
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty().take(1000)
+                    if (text.isNotBlank()) onPartial(text)
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, VOICE_SILENCE_TIMEOUT_MS)
             }
             engine.startListening(intent)
@@ -148,6 +155,7 @@ internal class VoiceRecognitionSession(
         val engine = recognizer; recognizer = null
         runCatching { engine?.cancel() }; runCatching { engine?.destroy() }
         onLevel(0f)
+        onPartial("")
         handler.postDelayed({ if (active && !speechStarted) startAttempt() }, 200L)
     }
     fun cancel() {
@@ -169,7 +177,8 @@ internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Uni
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     var status by remember { mutableStateOf("در حال آماده‌سازی…") }
     var level by remember { mutableFloatStateOf(0f) }
-    val session = remember(context) { VoiceRecognitionSession(context, { level = it }, { status = it }, { latestResult(it) }, { latestError(it) }, { latestDismiss() }) }
+    var partialText by remember { mutableStateOf("") }
+    val session = remember(context) { VoiceRecognitionSession(context, { level = it }, { status = it }, { partialText = it }, { latestResult(it) }, { latestError(it) }, { latestDismiss() }) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) granted = true else latestError("دسترسی میکروفون داده نشده است؛ می‌توانید تایپ کنید.")
     }
@@ -183,36 +192,45 @@ internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Uni
         onDispose { lifecycle.removeObserver(observer); session.cancel() }
     }
     Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        VoiceListeningPanel(status = status, level = level, onClose = { session.cancel(); onDismiss() })
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, onClose = { session.cancel(); onDismiss() })
     }
 }
 
 @Composable
-internal fun VoiceListeningPanel(status: String, level: Float, onClose: () -> Unit) {
+internal fun VoiceListeningPanel(status: String, level: Float, partialText: String = "", onClose: () -> Unit) {
     val skin = ir.kharjyar.app.ui.theme.LocalAppSkin.current
-    val cyan = skin.accent
-    val violet = skin.heroGradient.last()
+    val ink = skin.onBackdrop
+    val badge = if (skin.dark) Color(0xFF9959A6) else Color(0xFFE7A8E3)
+    val border = if (skin.dark) Color.White.copy(alpha = .28f) else Color.White.copy(alpha = .72f)
     val transition = rememberInfiniteTransition(label = "voice-wave")
     val phase by transition.animateFloat(initialValue = 0f, targetValue = (2.0 * kotlin.math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart), label = "voice-phase")
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).shadow(14.dp, RoundedCornerShape(30.dp))
-        .background(Brush.linearGradient(listOf(skin.dialogColor, skin.cardColor)), RoundedCornerShape(30.dp))
-        .border(2.dp, Brush.linearGradient(listOf(cyan, skin.accent, violet)), RoundedCornerShape(30.dp))
+        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart), label = "voice-phase")
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).shadow(18.dp, RoundedCornerShape(30.dp))
+        .background(Brush.linearGradient(listOf(skin.dialogColor, skin.cardColor, skin.dialogColor)), RoundedCornerShape(30.dp))
+        .border(1.dp, border, RoundedCornerShape(30.dp))
         .testTag("voice-listening-panel")) {
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("voice-close")) {
             Icon(Icons.Filled.Close, contentDescription = "بستن تشخیص صوتی", tint = skin.onBackdrop)
         }
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 46.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(72.dp).shadow(12.dp, CircleShape).background(skin.cardColor, CircleShape)
-                .border(5.dp, Brush.linearGradient(listOf(cyan, skin.accent, violet)), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Mic, contentDescription = null, tint = skin.onBackdrop, modifier = Modifier.size(40.dp))
+            Box(Modifier.size(58.dp).shadow(8.dp, CircleShape).background(badge, CircleShape)
+                .border(1.dp, Color.White.copy(alpha = .6f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(14.dp))
             Text(status, color = skin.onBackdrop, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
+            Text("دستیار صوتی", color = ink.copy(alpha = .75f), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
             NeonVoiceWave(level = level, phase = phase)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            if (partialText.isNotBlank()) {
+                Text("متن در حال تشخیص", color = ink.copy(alpha = .7f), style = MaterialTheme.typography.labelSmall)
+                Text(partialText, modifier = Modifier.fillMaxWidth().testTag("voice-partial-text"),
+                    color = ink, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, maxLines = 4)
+                Spacer(Modifier.height(10.dp))
+            }
             Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
