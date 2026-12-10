@@ -12,7 +12,8 @@ class BackupRestoreChoiceGuardTest {
  @Test fun `operation result message disappears after four seconds`() {
   val s=File("src/main/java/ir/kharjyar/app/ui/screens/BackupScreen.kt").readText()
   assertTrue(s.contains("LaunchedEffect(message)"))
-  assertTrue(s.contains("delay(4_000)"))
+  assertTrue(s.contains("snackbar.showSnackbar(shown, duration = SnackbarDuration.Short)"))
+  assertTrue(s.contains("GlassSnackbarHost(snackbar"))
   assertTrue(s.contains("if (message == shown) message = null"))
  }
 }
