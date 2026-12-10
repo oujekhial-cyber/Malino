@@ -56,7 +56,9 @@ fun ZoomSlider(
     modifier: Modifier = Modifier,
     steps: Int = 0,
     compact: Boolean = false,
-    onValueChangeFinished: (() -> Unit)? = null
+    onValueChangeFinished: (() -> Unit)? = null,
+    startLabel: String = "A",
+    endLabel: String = "A"
 ) {
     val skin = LocalAppSkin.current
     val dark = skin.dark
@@ -67,8 +69,7 @@ fun ZoomSlider(
     val bubble = if (dark) listOf(Color(0xFF8995A8), Color(0xFF56647B))
         else listOf(Color(0xFFF6F8FC), Color(0xFFCCD6E4))
 
-    // The reference grows from the small A on the physical left to the large A on
-    // the right, including in Persian RTL screens. Material also uses this direction.
+    // Values increase from physical left to right, including in Persian RTL screens.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = modifier.fillMaxWidth()
@@ -80,7 +81,7 @@ fun ZoomSlider(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp)
         ) {
-            Text("A", modifier = Modifier.clearAndSetSemantics {}, fontSize = 16.sp,
+            Text(startLabel, modifier = Modifier.clearAndSetSemantics {}, fontSize = 16.sp,
                 fontWeight = FontWeight.Bold, color = ink.copy(alpha = .65f))
             Slider(
                 value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -131,7 +132,7 @@ fun ZoomSlider(
                     }
                 }
             )
-            Text("A", modifier = Modifier.clearAndSetSemantics {}, fontSize = 27.sp,
+            Text(endLabel, modifier = Modifier.clearAndSetSemantics {}, fontSize = 27.sp,
                 fontWeight = FontWeight.Bold, color = ink)
         }
     }

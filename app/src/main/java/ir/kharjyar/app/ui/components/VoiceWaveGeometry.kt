@@ -22,3 +22,15 @@ internal fun voiceWaveOffset(position: Float, phase: Float, layer: Int, level: F
         0.22f * sin(t * 2.0f + p + layer * 0.38f)
     return voiceWaveEnvelope(x) * voiceWaveAmplitude(level) * wave
 }
+
+/** Height of a single bar in the sculptural waveform; RMS controls height, not pitch. */
+internal fun voiceBarHeight(position: Float, phase: Float, level: Float, layer: Int): Float {
+    val x = position.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val p = phase.takeIf { it.isFinite() } ?: 0f
+    val loudness = level.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val envelope = voiceWaveEnvelope(x)
+    val variation = kotlin.math.abs(sin(x * 73f + layer * 2.7f)) * .48f +
+        kotlin.math.abs(sin(x * 131f + layer * 1.3f)) * .30f + .22f
+    val motion = .78f + .22f * sin(p + x * 12f + layer * 1.2f)
+    return (.018f + envelope * variation * motion * (.07f + .64f * loudness)).coerceIn(.018f, .78f)
+}

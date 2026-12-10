@@ -1,5 +1,10 @@
 package ir.kharjyar.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import ir.kharjyar.app.core.bank.CustomBanks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -158,6 +163,54 @@ fun AccountEditScreen(
     var scanMessage by remember { mutableStateOf<String?>(null) }
     var txCount by remember { mutableStateOf(0) }
     var sampleSms by remember { mutableStateOf("") }
+    val customRevision = CustomBanks.revision.intValue
+    val customBanks = remember(context, customRevision) { CustomBanks.names(context) }
+    var showCustomBank by remember { mutableStateOf(false) }
+    var customBankName by remember { mutableStateOf("") }
+    var customBankImage by remember { mutableStateOf<android.net.Uri?>(null) }
+    var customBankError by remember { mutableStateOf<String?>(null) }
+    var savingCustomBank by remember { mutableStateOf(false) }
+    val bankImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { customBankImage = uri; customBankError = null }
+    }
+
+    if (showCustomBank) {
+        AlertDialog(
+            onDismissRequest = { if (!savingCustomBank) showCustomBank = false },
+            title = { Text("افزودن بانک یا قرض‌الحسنه") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(customBankName, { customBankName = it.take(60); customBankError = null },
+                    label = { Text("نام بانک یا قرض‌الحسنه") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { bankImagePicker.launch("image/*") }, enabled = !savingCustomBank) {
+                    Text(if (customBankImage == null) "انتخاب تصویر آیکون" else "تغییر تصویر آیکون")
+                }
+                if (customBankImage != null) Text("تصویر انتخاب شد", style = MaterialTheme.typography.bodySmall)
+                customBankError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            } },
+            confirmButton = { TextButton(enabled = !savingCustomBank, onClick = {
+                val name = customBankName.trim()
+                val image = customBankImage
+                when {
+                    name.isBlank() -> customBankError = "نام بانک را وارد کنید"
+                    image == null -> customBankError = "تصویر آیکون را انتخاب کنید"
+                    bankNames.any { CustomBanks.normalize(it) == CustomBanks.normalize(name) } -> customBankError = "این نام در فهرست بانک‌ها وجود دارد"
+                    customBanks.any { CustomBanks.normalize(it) == CustomBanks.normalize(name) } -> customBankError = "این بانک قبلاً اضافه شده است"
+                    else -> scope.launch {
+                        savingCustomBank = true
+                        try {
+                            val logo = withContext(Dispatchers.IO) { CustomBanks.encodeLogo(context, image) }
+                            CustomBanks.add(context, name, logo)
+                            bankName = name
+                            showCustomBank = false
+                            customBankName = ""; customBankImage = null
+                        } catch (e: Exception) { customBankError = e.message ?: "ذخیره بانک انجام نشد" }
+                        finally { savingCustomBank = false }
+                    }
+                }
+            }) { Text("افزودن") } },
+            dismissButton = { TextButton(enabled = !savingCustomBank, onClick = { showCustomBank = false }) { Text("انصراف") } }
+        )
+    }
 
     LaunchedEffect(accountId) {
         if (accountId > 0) {
@@ -264,7 +317,7 @@ fun AccountEditScreen(
             if (accountType == AccountType.BANK) {
              SearchableComboBox(
                 label = "نام بانک",
-                options = bankNames,
+                options = bankNames + customBanks,
                 value = bankName,
                 // رنگ کارت خودش از روی لوگوی همان بانک انتخاب می‌شود
                 onValueChange = { bankName = it; color = bankCardColorArgb(it, color) },
@@ -272,8 +325,11 @@ fun AccountEditScreen(
                 // نشان هر بانک کنار نامش، هم در فیلد و هم در فهرست انتخاب
                 leadingOf = { BankLogo(bankName = it, size = 26.dp) }
              )
+             OutlinedButton(onClick = { showCustomBank = true; customBankError = null }, modifier = Modifier.fillMaxWidth()) {
+                 Text("افزودن بانک یا قرض‌الحسنه جدید")
+             }
              val selectedKind=bankAccountKindOption(bankAccountKind)
-             Card(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),colors=androidx.compose.material3.CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer.copy(alpha=.38f))){Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(45.dp).background(MaterialTheme.colorScheme.primary.copy(.14f),androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(if(selectedKind.interestCapable)Icons.Filled.Savings else Icons.Filled.AccountBalanceWallet,null,tint=MaterialTheme.colorScheme.primary)};Spacer(Modifier.width(11.dp));Column{Text(selectedKind.title,fontWeight=FontWeight.Bold);Text(selectedKind.subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
+             if (bankAccountKind != "OTHER") Card(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),colors=androidx.compose.material3.CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer.copy(alpha=.38f))){Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(45.dp).background(MaterialTheme.colorScheme.primary.copy(.14f),androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){Icon(if(selectedKind.interestCapable)Icons.Filled.Savings else Icons.Filled.AccountBalanceWallet,null,tint=MaterialTheme.colorScheme.primary)};Spacer(Modifier.width(11.dp));Column{Text(selectedKind.title,fontWeight=FontWeight.Bold);Text(selectedKind.subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
              ComboBox(label="نوع حساب بانکی",options=bankAccountKinds.map{it.code},selected=bankAccountKind,labelOf={bankAccountKindOption(it).title},onSelect={bankAccountKind=it;if(!bankAccountKindOption(it).interestCapable){monthlyInterestBearing=false;monthlyInterestRate="";interestDestinationId=null}})
              if(selectedKind.interestCapable){
               Card(Modifier.fillMaxWidth(),colors=androidx.compose.material3.CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.45f))){Column(Modifier.padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){Column(Modifier.weight(1f)){Text("سود ماهانه",fontWeight=FontWeight.Bold);Text("فقط واریز واقعی پیامک بانک ثبت می‌شود",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};androidx.compose.material3.Switch(monthlyInterestBearing,{monthlyInterestBearing=it})};if(monthlyInterestBearing){OutlinedTextField(monthlyInterestRate,{monthlyInterestRate=Digits.normalize(it).filter{c->c.isDigit()||c=='.'}},label={Text("نرخ سود (اختیاری)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth(),singleLine=true);val destinations=allAccounts.filter{!it.archived&&it.accountType==AccountType.BANK&&it.id!=accountId};ComboBox(label="واریز سود به",options=listOf<Long?>(null)+destinations.map{it.id},selected=interestDestinationId,labelOf={id->if(id==null)"همین حساب" else destinations.firstOrNull{it.id==id}?.title?:"انتخاب حساب"},onSelect={interestDestinationId=it})}}}

@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
 fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirection:Int?=null,presetTransfer:Boolean=false){
  val context=androidx.compose.ui.platform.LocalContext.current;val settings by viewModel.settings.collectAsState();val accounts by viewModel.accounts.collectAsState();val categories by viewModel.categories.collectAsState();val defaultAccount by viewModel.defaultAccount.collectAsState();val allTx by viewModel.allTransactions.collectAsState();val scope=rememberCoroutineScope();val skin=LocalAppSkin.current
  val active=accounts.filter{!it.archived};var accountId by remember{mutableStateOf<Long?>(null)};var amountText by remember{mutableStateOf("")};var direction by remember{mutableStateOf(presetDirection?:TxDirection.WITHDRAW)};var nature by remember{mutableStateOf(if((presetDirection?:TxDirection.WITHDRAW)==TxDirection.DEPOSIT)TxNature.INCOME else TxNature.EXPENSE)};var categoryId by remember{mutableStateOf<Long?>(null)};var description by remember{mutableStateOf("")};var transferToOwn by remember{mutableStateOf(true)};var targetAccountId by remember{mutableStateOf<Long?>(null)};var detailsOpen by remember{mutableStateOf(false)};var error by remember{mutableStateOf<String?>(null)};var receiptPath by remember{mutableStateOf("")}
+ var savingTransfer by remember { mutableStateOf(false) }
+ var counterpartChoice by remember { mutableStateOf(CounterpartChoice.LATER) }; var existingCounterpartId by remember { mutableStateOf<Long?>(null) }
  val now=remember{PersianDate.nowHourMinute()};var date by remember{mutableStateOf(PersianDate.today())};var hour by remember{mutableStateOf(now.first)};var minute by remember{mutableStateOf(now.second)}
  LaunchedEffect(active,defaultAccount){if(accountId==null)accountId=defaultAccount?.id?.takeIf{id->active.any{it.id==id}}?:active.firstOrNull()?.id}
  val tint=when{presetTransfer->skin.accent;direction==TxDirection.DEPOSIT->skin.incomeColor;else->skin.expenseColor}
@@ -60,7 +62,10 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
     if(presetTransfer||nature==TxNature.TRANSFER){
      val incoming=direction==TxDirection.DEPOSIT
      ComboBox(label=if(incoming)"انتقال از" else "انتقال به",options=listOf(true,false),selected=transferToOwn,labelOf={if(it)"یکی از حساب‌های خودم" else "حساب شخص دیگر"},onSelect={transferToOwn=it;targetAccountId=null})
-     if(transferToOwn){val targets=active.filter{it.id!=accountId};ComboBox(label=if(incoming)"حساب مبدأ" else "حساب مقصد",options=targets.map{it.id},selected=targetAccountId,labelOf={id->targets.firstOrNull{it.id==id}?.title?:"انتخاب حساب"},placeholder="انتخاب حساب",onSelect={targetAccountId=it})}
+     if(transferToOwn) TransferCounterpartPicker(active, allTx, accountId, null,
+      Money.inputToRial(amountText,settings.moneyUnit), direction, counterpartChoice,
+      onChoice={counterpartChoice=it;targetAccountId=null;existingCounterpartId=null},
+      targetId=targetAccountId,onTarget={targetAccountId=it},existingId=existingCounterpartId,onExisting={existingCounterpartId=it})
     }else CategoryPicker(ir.kharjyar.app.core.category.categoriesByUsage(categories,allTx),categoryId,nature,onCreate={name->scope.launch{categoryId=viewModel.repo.categoryDao.insert(CategoryEntity(name=name,colorArgb=0xFF6C8AE4))}}){categoryId=it}
     OutlinedTextField(value=description,onValueChange={description=it},label={Text(if(direction==TxDirection.DEPOSIT)"بابت چه بود؟ (اختیاری)" else "برای چه بود؟ (اختیاری)")},singleLine=true,modifier=Modifier.fillMaxWidth().keepAboveKeyboard())
    }
@@ -72,12 +77,36 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
    Button(onClick={
     val acc=accountId;val amount=Money.inputToRial(amountText,settings.moneyUnit)
     val internalTransfer=(presetTransfer||nature==TxNature.TRANSFER)&&transferToOwn
-    val sourceAccountId=when{internalTransfer&&direction==TxDirection.DEPOSIT->targetAccountId;direction==TxDirection.WITHDRAW||presetTransfer->acc;else->null}
+    val sourceAccountId=when{internalTransfer&&direction==TxDirection.DEPOSIT&&counterpartChoice==CounterpartChoice.CREATE->targetAccountId;direction==TxDirection.WITHDRAW||presetTransfer->acc;else->null}
     val sourceAccount=active.firstOrNull{it.id==sourceAccountId}
     val available=sourceAccount?.let{ir.kharjyar.app.core.balance.AccountBalance.estimate(it,allTx).rial}
-    when{acc==null->error="حساب را انتخاب کنید";amount==null||amount<=0->error="مبلغ معتبر وارد کنید";internalTransfer&&targetAccountId==null->error="حساب مقصد را انتخاب کنید";internalTransfer&&targetAccountId==acc->error="حساب مبدأ و مقصد نمی‌تواند یکی باشد";sourceAccountId!=null&&available!=null&&amount!=null&&amount>available->error="مانده حساب «${sourceAccount?.title.orEmpty()}» کمتر از مبلغ برداشت است؛ مانده فعلی ${Money.format(available,settings.moneyUnit)} است";else->{error=null;scope.launch{val at=PersianDate.toMillis(date,hour,minute);val transfer=presetTransfer||nature==TxNature.TRANSFER;val savedId=if(transfer&&transferToOwn){if(direction==TxDirection.DEPOSIT)viewModel.repo.addInternalTransfer(requireNotNull(targetAccountId),acc,amount,description.trim(),at).second else viewModel.repo.addInternalTransfer(acc,requireNotNull(targetAccountId),amount,description.trim(),at).first}else viewModel.repo.addManualTransaction(accountId=acc,amountRial=amount,direction=if(presetTransfer)TxDirection.WITHDRAW else direction,nature=if(presetTransfer)TxNature.TRANSFER else nature,categoryId=if(transfer)null else categoryId,description=description.trim(),occurredAt=at,counterparty=if(transfer)"حساب شخص دیگر" else "");if(receiptPath.isNotBlank())viewModel.repo.db.transactionAttachmentDao().insert(TransactionAttachmentEntity(transactionId=savedId,imagePath=receiptPath,createdAt=System.currentTimeMillis()));ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context);showSavedMessage(context,"تراکنش");nav.popBackStack()}}
+    when {
+     acc==null -> error="حساب را انتخاب کنید"
+     amount==null || amount<=0 -> error="مبلغ معتبر وارد کنید"
+     internalTransfer && counterpartChoice==CounterpartChoice.CREATE && targetAccountId==null -> error="حساب مقابل را انتخاب کنید"
+     internalTransfer && counterpartChoice==CounterpartChoice.EXISTING && existingCounterpartId==null -> error="تراکنش حساب مقابل را انتخاب کنید"
+     internalTransfer && counterpartChoice==CounterpartChoice.CREATE && targetAccountId==acc -> error="حساب مبدأ و مقصد نمی‌تواند یکی باشد"
+     sourceAccountId!=null && available!=null && amount>available -> error="مانده حساب «${sourceAccount?.title.orEmpty()}» کمتر از مبلغ برداشت است؛ مانده فعلی ${Money.format(available,settings.moneyUnit)} است"
+     else -> { error=null; savingTransfer=true; scope.launch {
+      try {
+       val at=PersianDate.toMillis(date,hour,minute)
+       val transfer=presetTransfer||nature==TxNature.TRANSFER
+       val savedId=if(transfer&&transferToOwn) viewModel.repo.addManualTransferWithCounterpart(
+        acc,amount,direction,description.trim(),at,
+        targetAccountId.takeIf { counterpartChoice==CounterpartChoice.CREATE },
+        existingCounterpartId.takeIf { counterpartChoice==CounterpartChoice.EXISTING })
+       else viewModel.repo.addManualTransaction(accountId=acc,amountRial=amount,direction=if(presetTransfer)TxDirection.WITHDRAW else direction,
+        nature=if(presetTransfer)TxNature.TRANSFER else nature,categoryId=if(transfer)null else categoryId,
+        description=description.trim(),occurredAt=at,counterparty=if(transfer)"حساب شخص دیگر" else "")
+       if(receiptPath.isNotBlank())viewModel.repo.db.transactionAttachmentDao().insert(TransactionAttachmentEntity(transactionId=savedId,imagePath=receiptPath,createdAt=System.currentTimeMillis()))
+       ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context);showSavedMessage(context,"تراکنش");nav.popBackStack()
+      } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+      catch (e: Exception) { error=e.message ?: "ثبت تراکنش انجام نشد" }
+      finally { savingTransfer=false }
+     } }
+
     }
-   },modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=tint)){Icon(Icons.Filled.Check,null);Spacer(Modifier.width(7.dp));Text(if(presetTransfer)"ثبت انتقال" else "ثبت تراکنش",fontWeight=FontWeight.Bold)}
+   },enabled=!savingTransfer,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=tint)){Icon(Icons.Filled.Check,null);Spacer(Modifier.width(7.dp));Text(if(presetTransfer)"ثبت انتقال" else "ثبت تراکنش",fontWeight=FontWeight.Bold)}
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton({nav.navigate("smsPaste")}){Icon(Icons.Filled.Sms,null,Modifier.size(17.dp));Spacer(Modifier.width(5.dp));Text("از پیامک")}}
   }
  }

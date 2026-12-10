@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static sample only; no personal data is rendered in the launcher picker. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:padding="16dp" android:layoutDirection="rtl"
+    android:background="@drawable/widget_picker_background">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="خرج‌یار" android:textColor="#9D3F78" android:textStyle="bold" android:textSize="19sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="درآمد   ••••" android:textColor="#453B55" android:textSize="13sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="هزینه   ••••" android:textColor="#453B55" android:textSize="13sp" />
+    </LinearLayout>
+    <TextView android:layout_width="1dp" android:layout_height="64dp" android:background="#B39FB0" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="۱۲:۳۰" android:textColor="#453B55" android:textStyle="bold" android:textSize="24sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="تاریخ امروز" android:textColor="#66596C" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

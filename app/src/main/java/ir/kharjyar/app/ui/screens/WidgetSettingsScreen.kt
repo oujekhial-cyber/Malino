@@ -41,17 +41,28 @@ private enum class WidgetElement(val label:String) { TITLE("نام برنامه"
  var selectedPart by remember { mutableStateOf(FreeWidgetPart.TITLE) }
  var weatherOpen by remember { mutableStateOf(false) }
  fun sizeRange():IntRange=when(element){WidgetElement.TITLE->9..30;WidgetElement.CLOCK->18..72;WidgetElement.DATES->8..28;WidgetElement.WEATHER_ICON->12..48;WidgetElement.VALUES->9..30;WidgetElement.LABELS->7..22}
+ var opacityDraft by remember(settings.widgetOpacity) { mutableFloatStateOf(settings.widgetOpacity.toFloat()) }
  var layoutFits by remember { mutableStateOf(false) }
  var savingLayout by remember { mutableStateOf(false) }; var layoutMessage by remember { mutableStateOf<String?>(null) }
+ val layoutSnackbar=remember { SnackbarHostState() }
+ LaunchedEffect(layoutMessage) {
+  val shown=layoutMessage ?: return@LaunchedEffect
+  layoutSnackbar.currentSnackbarData?.dismiss()
+  layoutSnackbar.showSnackbar(shown, duration=SnackbarDuration.Short)
+  if(layoutMessage==shown) layoutMessage=null
+ }
+ Box(Modifier.fillMaxSize()) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   WidgetCard("ظاهر ویجت"){
    ComboBox("قالب رنگی ویجت",Palette.entries.toList(),settings.widgetPalette,{apply{viewModel.settingsRepo.setWidgetPalette(it)}},labelOf={ir.kharjyar.app.ui.theme.skinOf(it).title})
    ComboBox("محتوا",WidgetContent.entries.toList(),settings.widgetContent,{apply{viewModel.settingsRepo.setWidgetContent(it)}},labelOf={widgetContentLabel(it)})
-   LabeledSlider("شفافیت",settings.widgetOpacity,0..100,{apply{viewModel.settingsRepo.setWidgetOpacity(it)}},"٪", compact=true)
+   WidgetOpacitySlider(opacityDraft, onChange={opacityDraft=it}, onFinished={
+    val value=opacityDraft.roundToInt(); apply{viewModel.settingsRepo.setWidgetOpacity(value)}
+   })
   }
   WidgetCard("چیدمان لمسی ویجت"){
    Text("با لمس هر جزء اندازه آن را تنظیم کنید؛ برای جابه‌جایی آن را نگه دارید و بکشید. سپس چیدمان را ذخیره کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-   FreeWidgetEditor(draft, settings, onFitChanged={layoutFits=it}, selected=selectedPart,
+   FreeWidgetEditor(draft, settings.copy(widgetOpacity=opacityDraft.roundToInt()), onFitChanged={layoutFits=it}, selected=selectedPart,
     onSelect={part, label ->
      selectedPart=part
      element=when(part){FreeWidgetPart.TITLE->WidgetElement.TITLE;FreeWidgetPart.CLOCK->WidgetElement.CLOCK;FreeWidgetPart.DATES->WidgetElement.DATES;FreeWidgetPart.WEATHER->WidgetElement.WEATHER_ICON;FreeWidgetPart.VALUES,FreeWidgetPart.VALUE2,FreeWidgetPart.VALUE3->if(label) WidgetElement.LABELS else WidgetElement.VALUES;FreeWidgetPart.REFRESH->element}
@@ -74,7 +85,6 @@ private enum class WidgetElement(val label:String) { TITLE("نام برنامه"
      } catch (_:Exception) { layoutMessage="بازنشانی چیدمان انجام نشد." } finally { savingLayout=false }
     } },enabled=!savingLayout) { Text("چیدمان اولیه") }
    }
-   layoutMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
   }
   OutlinedButton(onClick={weatherOpen=true},modifier=Modifier.fillMaxWidth()){Text("تنظیمات هواشناسی")}
   if(weatherOpen) AlertDialog(
@@ -106,8 +116,19 @@ private enum class WidgetElement(val label:String) { TITLE("نام برنامه"
   OutlinedButton({draft=FreeWidgetPlacement.default;draftChanged=false;layoutMessage=null;apply{viewModel.settingsRepo.resetWidget()}},Modifier.fillMaxWidth()){Text("بازنشانی تنظیمات ویجت به حالت اولیه")}
   OutlinedButton({val m=AppWidgetManager.getInstance(context);if(m.isRequestPinAppWidgetSupported)m.requestPinAppWidget(ComponentName(context,KharjYarWidgetReceiver::class.java),null,null)},Modifier.fillMaxWidth()){Text("افزودن ویجت به صفحه اصلی")}
  }
+ GlassSnackbarHost(layoutSnackbar, modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp))
+ }
 }
 
 @Composable private fun WidgetCard(title:String,content:@Composable ColumnScope.()->Unit){SkinCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text(title,style=MaterialTheme.typography.titleMedium);content()}}}
 fun widgetLayoutLabel(l:WidgetLayout)=when(l){WidgetLayout.ROYAL->"لوکس";WidgetLayout.MINIMAL->"مینیمال";WidgetLayout.PANELS->"پنل‌ها";WidgetLayout.STACKED->"ستونی";WidgetLayout.SPLIT->"دوبخشی";WidgetLayout.GLASS->"شیشه‌ای"}
 fun widgetContentLabel(c:WidgetContent)=when(c){WidgetContent.SUMMARY->"خلاصه ماه";WidgetContent.TODAY_EXPENSE->"برداشت امروز";WidgetContent.MONTH_EXPENSE->"برداشت ماه";WidgetContent.RECENT->"تراکنش‌های اخیر"}
+
+@Composable
+internal fun WidgetOpacitySlider(value: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
+ Text("شفافیت", style=MaterialTheme.typography.bodySmall)
+ Text("۰٪ شفاف، ۱۰۰٪ مات", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+ ZoomSlider(value=value, onValueChange=onChange, valueRange=0f..100f,
+  valueLabel="${Digits.toPersian(value.roundToInt().toString())}٪", accessibilityLabel="شفافیت ویجت",
+  compact=true, startLabel="۰", endLabel="۱۰۰", onValueChangeFinished=onFinished)
+}

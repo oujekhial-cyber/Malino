@@ -176,3 +176,41 @@ fun DatePickerRow(
         onTime = onTime
     )
 }
+
+internal enum class CounterpartChoice { LATER, CREATE, EXISTING }
+
+/** Never guess the second movement: the user selects whether to create, link or defer it. */
+@Composable
+internal fun TransferCounterpartPicker(
+    accounts: List<AccountEntity>, transactions: List<ir.kharjyar.app.data.db.TransactionEntity>,
+    accountId: Long?, currentTxId: Long?, amountRial: Long?, direction: Int,
+    choice: CounterpartChoice, onChoice: (CounterpartChoice) -> Unit,
+    targetId: Long?, onTarget: (Long) -> Unit, existingId: Long?, onExisting: (Long) -> Unit
+) {
+    val targets = accounts.filter { !it.archived && it.id != accountId }
+    val opposite = if (direction == TxDirection.DEPOSIT) TxDirection.WITHDRAW else TxDirection.DEPOSIT
+    val candidates = transactions.filter { tx ->
+        tx.id != currentTxId && tx.accountId != accountId && tx.amountRial == amountRial &&
+            tx.direction == opposite && tx.deletedAt == null &&
+            (tx.transferGroupId == null || transactions.count { it.transferGroupId == tx.transferGroupId } == 1)
+    }
+    ComboBox(label="وضعیت تراکنش حساب مقابل", options=CounterpartChoice.entries.toList(), selected=choice,
+        labelOf={ when(it) { CounterpartChoice.CREATE -> "ثبت خودکار تراکنش مقابل"; CounterpartChoice.EXISTING -> "قبلاً ثبت شده؛ انتخاب تراکنش"; CounterpartChoice.LATER -> "بعداً خودم ثبت می‌کنم" } }, onSelect=onChoice)
+    when(choice) {
+        CounterpartChoice.CREATE -> {
+            ComboBox(label="حساب مقابل", options=targets.map { it.id }, selected=targetId,
+                labelOf={ id -> targets.firstOrNull { it.id == id }?.title ?: "انتخاب حساب" },
+                placeholder="انتخاب حساب", onSelect=onTarget)
+            Text("یک تراکنش با جهت مخالف در حساب انتخاب‌شده ثبت می‌شود.",style=MaterialTheme.typography.bodySmall)
+        }
+        CounterpartChoice.EXISTING -> {
+            ComboBox(label="تراکنش ثبت‌شده حساب مقابل", options=candidates.map { it.id }, selected=existingId,
+                labelOf={ id -> candidates.firstOrNull { it.id == id }?.let { tx ->
+                    "${accounts.firstOrNull { it.id == tx.accountId }?.title ?: "حساب"} — ${PersianDate.formatDateTime(tx.occurredAt)} — ${tx.description.take(35)}"
+                } ?: "انتخاب تراکنش" }, placeholder="انتخاب تراکنش", onSelect=onExisting)
+            if (candidates.isEmpty()) Text("تراکنش هم‌مبلغ با جهت مخالف پیدا نشد؛ مبلغ و حساب را بررسی کنید.",style=MaterialTheme.typography.bodySmall)
+            else Text("تراکنش انتخاب‌شده نیز انتقال محسوب می‌شود؛ جزئیات آن را بررسی کنید.",style=MaterialTheme.typography.bodySmall)
+        }
+        CounterpartChoice.LATER -> Text("فقط همین سمت ثبت می‌شود و حساب مقابل تغییری نمی‌کند.",style=MaterialTheme.typography.bodySmall)
+    }
+}

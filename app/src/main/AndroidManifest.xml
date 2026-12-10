@@ -85,6 +85,8 @@
 
         <receiver
             android:name=".widget.KharjYarWidgetReceiver"
+            android:label="@string/widget_name"
+            android:icon="@drawable/app_launcher_selected"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

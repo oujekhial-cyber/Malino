@@ -13,6 +13,10 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import ir.kharjyar.app.core.bank.CustomBanks
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -240,9 +244,19 @@ fun BankLogo(
     size: Dp = 34.dp,
     ringColor: Color? = null
 ) {
+    val context = LocalContext.current
+    val customRevision = CustomBanks.revision.intValue
+    val customLogo = remember(context, bankName, customRevision) { CustomBanks.logo(context, bankName)?.asImageBitmap() }
     val res = bankLogoRes(bankName)
     val ring = (ringColor ?: Color(0xFF9E9E9E)).copy(alpha = if (ringColor != null) 0.75f else 0.35f)
 
+    if (customLogo != null) {
+        Box(modifier = modifier.size(size).clip(CircleShape).background(Color.White)
+            .border(if (ringColor != null) 1.5.dp else 1.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
+            Image(bitmap = customLogo, contentDescription = bankName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        return
+    }
     if (res != null) {
         Box(
             modifier = modifier

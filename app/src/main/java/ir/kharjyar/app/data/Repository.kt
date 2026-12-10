@@ -590,11 +590,33 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         nature: Int,
         categoryId: Long?,
         description: String,
-        occurredAt: Long
+        occurredAt: Long,
+        counterpartAccountId: Long? = null,
+        existingCounterpartId: Long? = null
     ): Long? {
         var groupId: Long? = null
         db.withTransaction {
-            val tx = txDao.byId(txId) ?: return@withTransaction
+            val tx = txDao.byId(txId) ?: error("تراکنش پیدا نشد")
+            val opposite = if (direction == TxDirection.DEPOSIT) TxDirection.WITHDRAW else TxDirection.DEPOSIT
+            val wantsCounterpart = counterpartAccountId != null || existingCounterpartId != null
+            require(!wantsCounterpart || nature == TxNature.TRANSFER) { "نوع تراکنش باید انتقال باشد" }
+            require(!(counterpartAccountId != null && existingCounterpartId != null)) { "فقط یک روش برای حساب مقابل انتخاب کنید" }
+            val linked = existingCounterpartId?.let { id ->
+                val other = txDao.byId(id) ?: error("تراکنش حساب مقابل پیدا نشد")
+                require(other.id != tx.id && other.accountId != accountId && other.amountRial == amountRial && other.direction == opposite) { "حساب، مبلغ یا جهت تراکنش مقابل درست نیست" }
+                if (other.transferGroupId != null) {
+                    val members = txDao.allOnce().filter { it.transferGroupId == other.transferGroupId }
+                    require(members.size == 1) { "تراکنش مقابل از قبل به انتقال دیگری متصل است" }
+                }
+                other
+            }
+            counterpartAccountId?.let { otherId ->
+                require(otherId != accountId && accountDao.byId(otherId)?.archived == false) { "حساب مقابل معتبر نیست" }
+                require(txDao.findDuplicate(otherId, amountRial, opposite, occurredAt, ref = "", balance = null) == null) { "تراکنش مشابهی در حساب مقابل وجود دارد؛ آن را انتخاب کنید یا سمت مقابل را ثبت نکنید" }
+            }
+            if (wantsCounterpart && tx.transferGroupId != null) {
+                require(txDao.allOnce().count { it.transferGroupId == tx.transferGroupId } == 1) { "این انتقال از قبل طرف مقابل دارد" }
+            }
             val oldGroup = tx.transferGroupId?.let { transferDao.byId(it) }
             val changedTransfer = nature != TxNature.TRANSFER || accountId != tx.accountId ||
                 amountRial != tx.amountRial || direction != tx.direction ||
@@ -629,6 +651,19 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
                     groupId = transferDao.insert(TransferGroupEntity(createdAt=now(), incomplete=true))
                     updated = updated.copy(transferGroupId=groupId)
                 }
+            }
+            if (nature == TxNature.TRANSFER && wantsCounterpart) {
+                val gid = requireNotNull(groupId)
+                val accountTitle = accountDao.byId(accountId)?.title ?: "حساب دیگر"
+                if (linked != null) {
+                    txDao.update(linked.copy(nature = TxNature.TRANSFER, categoryId = null, transferGroupId = gid, userEdited = true))
+                } else {
+                    txDao.insert(TransactionEntity(accountId = requireNotNull(counterpartAccountId), amountRial = amountRial,
+                        direction = opposite, nature = TxNature.TRANSFER, description = description,
+                        occurredAt = occurredAt, recordedAt = now(), source = TxSource.MANUAL,
+                        status = TxStatus.CONFIRMED, transferGroupId = gid, counterparty = accountTitle, userEdited = true))
+                }
+                transferDao.byId(gid)?.let { transferDao.update(it.copy(incomplete = false)) }
             }
             txDao.update(updated)
             // پیامک منبع => DONE
@@ -703,6 +738,22 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         }
         refreshAccountBalanceSnapshot(accountId)
         return id
+    }
+
+    /** Create one manual side and optionally connect/create its counterpart atomically. */
+    suspend fun addManualTransferWithCounterpart(accountId: Long, amountRial: Long, direction: Int,
+        description: String, occurredAt: Long, counterpartAccountId: Long?, existingCounterpartId: Long?): Long {
+        require(amountRial > 0)
+        return db.withTransaction {
+            require(accountDao.byId(accountId)?.archived == false) { "حساب انتخاب‌شده معتبر نیست" }
+            val id = txDao.insert(TransactionEntity(accountId = accountId, amountRial = amountRial,
+                direction = direction, nature = TxNature.TRANSFER, description = description,
+                occurredAt = occurredAt, recordedAt = now(), source = TxSource.MANUAL,
+                status = TxStatus.PENDING, userEdited = true))
+            confirmTransaction(id, accountId, amountRial, direction, TxNature.TRANSFER, null,
+                description, occurredAt, counterpartAccountId, existingCounterpartId)
+            id
+        }
     }
 
     /**

@@ -20,4 +20,15 @@ class VoiceWaveGeometryTest {
  @Test fun phaseLoopsSmoothly() {
   assertEquals(voiceWaveOffset(.37f, 0f, 2, .6f), voiceWaveOffset(.37f, (2 * kotlin.math.PI).toFloat(), 2, .6f), .00001f)
  }
+ @Test fun sculptedBarsReactToSoundAreBoundedAndLoopSmoothly() {
+  for (x in 0..100) for (layer in 0..1) {
+   val position = x / 100f
+   val quiet = voiceBarHeight(position, 0f, 0f, layer)
+   val loud = voiceBarHeight(position, 0f, 1f, layer)
+   assertTrue(quiet.isFinite() && loud >= quiet && loud <= .78f)
+   assertEquals(loud, voiceBarHeight(position, (2 * kotlin.math.PI).toFloat(), 1f, layer), .00001f)
+  }
+  assertTrue(voiceBarHeight(.5f, 0f, 1f, 0) > voiceBarHeight(.5f, 0f, 0f, 0) * 2f)
+  assertTrue(voiceBarHeight(Float.NaN, Float.NaN, Float.NaN, 0).isFinite())
+ }
 }

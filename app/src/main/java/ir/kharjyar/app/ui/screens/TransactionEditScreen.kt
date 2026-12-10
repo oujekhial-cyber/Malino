@@ -80,6 +80,10 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var showApplyToBalance by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var showVoice by remember { mutableStateOf(false) }
+    var savingTransfer by remember { mutableStateOf(false) }
+    var counterpartChoice by remember(txId) { mutableStateOf(CounterpartChoice.LATER) }
+    var counterpartAccount by remember(txId) { mutableStateOf<Long?>(null) }
+    var counterpartTx by remember(txId) { mutableStateOf<Long?>(null) }
     if (showVoice) VoiceCaptureDialog(
         onResult = { spoken ->
             val text = sanitizeSpeechText(spoken)
@@ -208,6 +212,14 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         )
 
         NaturePicker(nature, direction, onNature = { financialFieldsEdited = true; nature = it }, onDirection = { financialFieldsEdited = true; direction = it })
+        val pairedTransfer = t.transferGroupId != null && allTransactions.count { it.transferGroupId == t.transferGroupId } > 1
+        if (nature == TxNature.TRANSFER && !pairedTransfer) {
+            TransferCounterpartPicker(accounts, allTransactions, accountId, t.id,
+                Money.inputToRial(amountText, settings.moneyUnit), direction, counterpartChoice,
+                onChoice = { counterpartChoice = it; counterpartAccount = null; counterpartTx = null },
+                targetId = counterpartAccount, onTarget = { counterpartAccount = it },
+                existingId = counterpartTx, onExisting = { counterpartTx = it })
+        }
         CategoryPicker(
             categories = ir.kharjyar.app.core.category.categoriesByUsage(categories, allTransactions),
             selectedId = categoryId,
@@ -266,9 +278,13 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                     acc == null -> error = "حساب را انتخاب کنید"
                     amount == null || amount <= 0 -> error = "مبلغ معتبر وارد کنید"
                     nature == 0 -> error = "ماهیت تراکنش را مشخص کنید"
+                    nature == TxNature.TRANSFER && !pairedTransfer && counterpartChoice == CounterpartChoice.CREATE && counterpartAccount == null -> error = "حساب مقابل را انتخاب کنید"
+                    nature == TxNature.TRANSFER && !pairedTransfer && counterpartChoice == CounterpartChoice.EXISTING && counterpartTx == null -> error = "تراکنش حساب مقابل را انتخاب کنید"
                     else -> {
                         error = null
+                        savingTransfer = true
                         scope.launch {
+                            try {
                             viewModel.repo.confirmTransaction(
                                 txId = t.id,
                                 accountId = acc,
@@ -277,17 +293,23 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                                 nature = nature,
                                 categoryId = categoryId,
                                 description = description.trim(),
-                                occurredAt = PersianDate.toMillis(date, hour, minute)
+                                occurredAt = PersianDate.toMillis(date, hour, minute),
+                                counterpartAccountId = counterpartAccount.takeIf { !pairedTransfer && nature == TxNature.TRANSFER && counterpartChoice == CounterpartChoice.CREATE },
+                                existingCounterpartId = counterpartTx.takeIf { !pairedTransfer && nature == TxNature.TRANSFER && counterpartChoice == CounterpartChoice.EXISTING }
                             )
                             ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context)
                             // ثبت تراکنش باید بی‌وقفه تمام شود؛ ساخت و مدیریت قانون‌های
                             // خودکار فقط از بخش اختصاصی دسته‌بندی‌ها انجام می‌شود.
                             nav.popBackStack()
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { error = e.message ?: "ثبت انتقال انجام نشد" }
+                            finally { savingTransfer = false }
                         }
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !savingTransfer
         ) { Text(if (isPending) "تأیید و ثبت" else "ذخیره تغییرات") }
 
         if (isPending) {
