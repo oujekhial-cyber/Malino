@@ -32,6 +32,8 @@ class PurchasedItemSmartRoutingTest {
         val quick=File("src/main/java/ir/kharjyar/app/ui/screens/QuickAddScreen.kt").readText()
         assertTrue(quick.contains("val deterministicFeature=AppCommandRouter.featureAction(input)"))
         assertTrue(quick.contains("val resolvedAction=deterministicFeature?.first?:command.action"))
-        assertTrue(quick.contains("nav.navigate(resolvedRoute)"))
+        assertTrue(quick.contains("queueFeatureDraft("))
+        assertTrue(quick.contains("), resolvedRoute"))
+        assertTrue(quick.contains("nav.navigate(review.route)"))
     }
 }

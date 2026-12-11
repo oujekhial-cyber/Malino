@@ -17,7 +17,8 @@ class AiMissingFieldsConversationGuardTest {
     }
 
     @Test fun `confirmation stays disabled until required slots are resolved`() {
-        assertTrue(quick.contains("readyToConfirm = p.isComplete && p.dateExplicit"))
+        assertTrue(quick.contains("readyToConfirm = transactionReady(p) && !savingTransaction"))
+        assertTrue(quick.contains("p.isComplete && p.dateExplicit"))
         assertTrue(quick.contains("p.categoryId != null"))
         assertTrue(quick.contains("enabled = readyToConfirm"))
         assertTrue(quick.contains("parsed=p.copy"))
