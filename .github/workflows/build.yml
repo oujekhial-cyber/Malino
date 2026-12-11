@@ -32,6 +32,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Prepare bundled offline Persian speech model
+        run: python3 scripts/prepare_vosk_model.py
+
       - name: Unit tests
         id: unittests
         continue-on-error: true
@@ -130,6 +133,7 @@ jobs:
           ./gradlew :app:lintDebug --console=plain 2>&1 | tee lint.log
 
       - name: Collect outputs
+        id: collect
         if: always()
         run: |
           mkdir -p dist
@@ -214,20 +218,17 @@ jobs:
       # خروجی باینری فقط به‌صورت Artifact منتشر می‌شود. commit کردن APK از داخل همان
       # Workflow باعث push race و قرمز شدن اجرای موفق می‌شد.
 
-      - name: Upload artifacts
-        if: always()
+      - name: Upload installable APK only
+        if: steps.assemble.outcome == 'success' && steps.unittests.outcome == 'success' && steps.release.outcome == 'success' && steps.privacy.outcome == 'success' && steps.collect.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: kharjyar-outputs
-          path: |
-            dist/
-            app/build/outputs/apk/
-            app/build/reports/
-          if-no-files-found: warn
+          name: kharjyar-apk
+          path: dist/KharjYar-release.apk
+          if-no-files-found: error
 
       # outcome (نه conclusion): برای stepهای continue-on-error، conclusion همیشه success است
       # و استفاده از آن باعث می‌شد شکست واقعی تست/کامپایل هرگز ثبت نشود.
       - name: Fail job if build failed
-        if: steps.assemble.outcome != 'success' || steps.unittests.outcome != 'success' || steps.privacy.outcome != 'success'
+        if: steps.assemble.outcome != 'success' || steps.unittests.outcome != 'success' || steps.privacy.outcome != 'success' || steps.release.outcome != 'success' || steps.collect.outcome != 'success'
         run: |
           echo "build or tests failed"; exit 1

@@ -169,6 +169,21 @@ internal class VoiceRecognitionSession(
 
 @Composable
 internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
+    var engine by remember { mutableStateOf<String?>(null) }
+    if (engine == null) {
+        AlertDialog(onDismissRequest = onDismiss, title = { Text("انتخاب روش تشخیص گفتار") },
+            text = { Text("روش آفلاین Vosk آزمایشی است. موتور گوشی ممکن است به اینترنت نیاز داشته باشد.") },
+            confirmButton = { TextButton(onClick = { engine = "vosk" }) { Text("Vosk آفلاین") } },
+            dismissButton = { TextButton(onClick = { engine = "system" }) { Text("موتور گوشی") } })
+    } else if (engine == "vosk") {
+        VoskCaptureDialog(onResult, onDismiss, onError)
+    } else {
+        SystemVoiceCaptureDialog(onResult, onDismiss, onError)
+    }
+}
+
+@Composable
+private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResult by rememberUpdatedState(onResult)
@@ -197,7 +212,7 @@ internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Uni
 }
 
 @Composable
-internal fun VoiceListeningPanel(status: String, level: Float, partialText: String = "", onClose: () -> Unit) {
+internal fun VoiceListeningPanel(status: String, level: Float, partialText: String = "", offline: Boolean = false, onClose: () -> Unit) {
     val skin = ir.kharjyar.app.ui.theme.LocalAppSkin.current
     val ink = skin.onBackdrop
     val badge = if (skin.dark) Color(0xFF9959A6) else Color(0xFFE7A8E3)
@@ -231,7 +246,36 @@ internal fun VoiceListeningPanel(status: String, level: Float, partialText: Stri
                     color = ink, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, maxLines = 4)
                 Spacer(Modifier.height(10.dp))
             }
-            Text("گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Text(if (offline) "تشخیص گفتار روی گوشی و بدون اینترنت انجام می‌شود." else "گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
+    }
+}
+
+@Composable
+private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestResult by rememberUpdatedState(onResult)
+    val latestError by rememberUpdatedState(onError)
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    var status by remember { mutableStateOf("در حال آماده‌سازی…") }
+    var level by remember { mutableFloatStateOf(0f) }
+    var partialText by remember { mutableStateOf("") }
+    val session = remember(context) { VoskVoiceSession(context, { level = it }, { status = it }, { partialText = it }, { latestResult(it) }, { latestError(it) }, { latestDismiss() }) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) granted = true else latestError("دسترسی میکروفون داده نشده است؛ می‌توانید تایپ کنید.")
+    }
+    LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(granted) { if (granted) session.start() }
+    DisposableEffect(session, lifecycle, granted) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && granted) { session.cancel(); latestDismiss() }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); session.cancel() }
+    }
+    Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, offline = true, onClose = { session.cancel(); onDismiss() })
     }
 }

@@ -1,6 +1,5 @@
 package ir.kharjyar.app.ui.screens
 
-import android.speech.SpeechRecognizer
 import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import ir.kharjyar.app.ui.components.PulsingVoiceButton
 import ir.kharjyar.app.ui.components.rememberVoiceAnswerSpeaker
@@ -141,11 +140,9 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    val voiceAvailable = remember { SpeechRecognizer.isRecognitionAvailable(context) }
     var showVoice by remember { mutableStateOf(false) }
     fun startVoice() {
-        if (voiceAvailable) { voiceError = null; showVoice = true }
-        else voiceError = "موتور تبدیل گفتار به متن روی این گوشی در دسترس نیست؛ لطفاً تایپ کنید."
+        voiceError = null; showVoice = true
     }
     if (showVoice) VoiceCaptureDialog(
         onResult = { spoken ->
@@ -484,11 +481,11 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     placeholder={Text("مثلاً: ۱۰ گرم طلا به قیمت ۵۰ میلیون خریدم")},
                     modifier=Modifier.fillMaxWidth(),minLines=3
                 )
-                PulsingVoiceButton(enabled=voiceAvailable) { startVoice() }
+                PulsingVoiceButton(enabled=true) { startVoice() }
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if(voiceAvailable)skin.incomeColor else skin.expenseColor))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(skin.incomeColor))
                     Spacer(Modifier.width(6.dp))
-                    Text(if(voiceAvailable)"برای گفتن فرمان، میکروفون را لمس کنید" else "ورودی صوتی در دسترس نیست؛ فرمان را تایپ کنید",style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.62f))
+                    Text("برای گفتن فرمان، میکروفون را لمس کنید",style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.62f))
                 }
                 voiceError?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=skin.expenseColor)}
             }

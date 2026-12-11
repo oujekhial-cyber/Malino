@@ -1503,3 +1503,7 @@ Popup کارت در حال جابه‌جایی دیگر به محدوده افق
 - تقویم مالی شمسی، جست‌وجوی سراسری، توضیح ریز مانده و میان‌برهای قابل تنظیم خانه اضافه شدند. برنامه ماهانه تراکنش با سابقه نوبت یکتا و پشتیبان‌گیری، هنگام شروع برنامه یا اجرای کار دوره‌ای پیش‌نویس می‌سازد و تا تأیید کاربر موجودی را تغییر نمی‌دهد؛ اجرای پس‌زمینه دقیقاً سر ساعت تضمین نمی‌شود و فقط نوبت بعدی در تقویم نمایش داده می‌شود. در ماه‌های کوتاه‌تر روز به آخر ماه محدود و در ماه بعد به روز اصلی بازمی‌گردد. آزمون دستگاه و Room برای این قابلیت‌ها هنوز لازم است.
 
 - ساخت APK از طریق GitHub Actions درخواست شد؛ فایل apk در آرتیفتای اجرا `43043142701` قرار دارد.
+Offline speech model: run `python3 scripts/prepare_vosk_model.py` before Android builds.
+This downloads and verifies the Apache-2.0 `vosk-model-small-fa-0.42` archive into
+`app/build/generated/vosk-assets` (not Git); the verified archive is embedded in the APK.
+Vosk engine/model are Apache-2.0; review and distribute required license/notice files.

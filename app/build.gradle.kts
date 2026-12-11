@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -106,6 +107,7 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/vosk-assets"))
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -128,6 +130,8 @@ ksp {
 }
 
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -172,3 +176,21 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// The APK must never silently ship without its offline Persian model.
+val verifyVoskModel by tasks.registering {
+    val archive = layout.buildDirectory.file("generated/vosk-assets/vosk-fa-0.42.zip")
+    inputs.file(archive).optional()
+    doLast {
+        val file = archive.get().asFile
+        require(file.isFile) { "Persian Vosk model is missing; run scripts/prepare_vosk_model.py before building." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        require(hash == "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46") { "Vosk model checksum mismatch" }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifyVoskModel) }
