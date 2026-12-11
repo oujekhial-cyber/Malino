@@ -1,0 +1,63 @@
+# Expected intent ID, UNSUPPORTED or AMBIGUOUS<TAB>utterance
+navigate.checks	چک ها رو نشون بده
+navigate.checks	چک هام رو نشونم بده
+navigate.checks	لطفا چک ها رو باز کن
+navigate.accounts	حساب هام رو برام بیار
+navigate.widget	تنظیمات ویجت رو باز کن
+navigate.settings	تنظیمات برنامه رو باز کن
+navigate.calendar	تقویم مالی رو نشون بده
+navigate.vehicles	ماشین ها رو بیار
+navigate.loans	اقساط رو نشون بده
+navigate.reports	گزارش مالی رو نمایش بده
+check.issued	چک به علی دادم
+check.received	چک از علی گرفتم
+check.received	چک از علی تحویل گرفتم
+check.create	چک ثبت کن
+loan.borrowed	وام گرفتم
+loan.lent	وام دادم
+debt.payable	قرض گرفتم
+debt.receivable	قرض دادم
+installment.payment	قسط وام پرداخت کردم
+asset.create	دلار خریدم
+asset.create	یورو ثبت کن
+asset.create	تتر خریدم
+asset.create	بیت کوین خریدم
+vehicle.create	ماشین خریدم
+bill.create	قبض برق ثبت کن
+fine.create	جریمه ثبت کن
+transaction.expense	هزینه ثبت کن
+transaction.income	واریز ثبت کن
+transaction.transfer	انتقال ثبت کن
+font.increase	فونت رو بزرگ کن
+font.increase	فونت رو درشتش کن
+font.decrease	متن رو کوچیکش کن
+font.reset	اندازه متن عادی کن
+money.toman	واحد پول تومان کن
+money.rial	واحد پول ریال کن
+check.delete	چک را حذف کن
+transaction.edit	تراکنش رو ویرایش کن
+UNSUPPORTED	چک رو باز نکن
+UNSUPPORTED	چک ثبت نکردم
+UNSUPPORTED	چک ندادم
+UNSUPPORTED	چک نگرفتم
+UNSUPPORTED	دلار نخریدم
+UNSUPPORTED	دلار نفروختم
+UNSUPPORTED	وام نگرفتم
+UNSUPPORTED	قسط نپرداختم
+UNSUPPORTED	فونت رو بزرگ نکن
+UNSUPPORTED	چک رو نزار ثبت بشه
+UNSUPPORTED	اگر چک گرفتم ثبت کن
+UNSUPPORTED	مثلا چک را باز کن
+UNSUPPORTED	کاش چک رو ثبت کن
+UNSUPPORTED	شاید چک ثبت کن
+UNSUPPORTED	آیا چک رو باز کنم
+UNSUPPORTED	چطور چک رو ثبت کن؟
+UNSUPPORTED	چکمه باز کن
+UNSUPPORTED	فقط چک
+AMBIGUOUS	چک و وام رو باز کن
+AMBIGUOUS	چک رو باز کن بعدش چک رو بیار
+AMBIGUOUS	چک رو ثبت کن و اضافه کن
+AMBIGUOUS	فونت بزرگ کن و کوچیک کن
+AMBIGUOUS	چک دادم و چک گرفتم
+AMBIGUOUS	وام گرفتم و وام دادم
+AMBIGUOUS	قرض دادم و قرض گرفتم

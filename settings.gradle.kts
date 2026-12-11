@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "KharjYar"
-include(":app")
+include(":app", ":persian-commands")

@@ -61,8 +61,8 @@ fun ExperimentalAiSettingsSection(viewModel: AppViewModel, enabled: Boolean) {
         SkinCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("حالت ثبت خودکار")
-                    Text("بعد از تکمیل اطلاعات، با دکمه ثبت خودکار ذخیره می‌شود؛ موارد ناقص ابتدا پرسیده می‌شوند.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("میان‌بر بررسی و ثبت")
+                    Text("دکمهٔ میان‌بر نمایش داده می‌شود؛ ثبت فقط پس از بررسی و تأیید شما انجام می‌شود.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked=settings.aiAutoRegisterEnabled,enabled=enabled,onCheckedChange={v->scope.launch{viewModel.settingsRepo.setAiAutoRegisterEnabled(v)}})
             }

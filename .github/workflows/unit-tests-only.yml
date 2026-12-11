@@ -25,7 +25,7 @@ jobs:
       - name: Run unit tests (no APK)
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --stacktrace --console=plain 2>&1 | tee unittest.log
+          ./gradlew :persian-commands:test :app:testDebugUnitTest --stacktrace --console=plain 2>&1 | tee unittest.log
       - name: Publish failure diagnostics
         if: failure()
         run: |
