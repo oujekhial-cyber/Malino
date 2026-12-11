@@ -73,7 +73,7 @@ private fun GlassSnackbar(data: SnackbarData) {
                 style = MaterialTheme.typography.bodySmall,
                 color = onGlass,
                 textAlign = TextAlign.Center,
-                maxLines = 2
+                maxLines = 4
             )
             data.visuals.actionLabel?.let { action ->
                 Spacer(Modifier.width(12.dp))

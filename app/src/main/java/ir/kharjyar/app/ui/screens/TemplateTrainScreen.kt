@@ -193,6 +193,10 @@ fun TemplateTrainScreen(viewModel: AppViewModel, nav: NavHostController, smsId: 
 
         Button(
             onClick = {
+                if (ir.kharjyar.app.core.sms.SmsClassifier.isOtp(s.body)) {
+                    error = "پیامک رمز یک‌بارمصرف تراکنش نیست و نمی‌توان آن را برای قالب بانکی استفاده کرد."
+                    return@Button
+                }
                 val fieldValues = buildMap {
                     selections.forEach { (role, value) -> if (value.isNotBlank()) put(role, value) }
                     if (directionType.isNotBlank() && directionAnchor.isNotBlank()) {

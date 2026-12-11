@@ -33,8 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -138,7 +136,6 @@ fun BankCard(
         CashFundCard(
             title = title,
             ownerName = ownerName,
-            location = cashLocation,
             colorArgb = colorArgb,
             balanceText = balanceText,
             balanceHint = balanceHint,
@@ -378,12 +375,14 @@ fun BankCard(
 }
 
 
+internal fun cashCardTitle(title: String, ownerName: String): String =
+    listOf(title.trim(), ownerName.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+
 /** کارت مدرن مخصوص پول فیزیکی؛ از کارت بانکی متمایز اما هم‌خانواده داشبورد است. */
 @Composable
 private fun CashFundCard(
     title:String,
     ownerName:String,
-    location:String,
     colorArgb:Long,
     balanceText:String,
     balanceHint:String,
@@ -408,8 +407,7 @@ private fun CashFundCard(
         Column(Modifier.matchParentSize().padding(17.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title,fontWeight=FontWeight.Black,style=MaterialTheme.typography.titleMedium,color=Color.White,maxLines=1)
-                    Text("صندوق نقدی",style=MaterialTheme.typography.labelMedium,color=Color(0xFFFFD978))
+                    Text(cashCardTitle(title, ownerName),fontWeight=FontWeight.Black,style=MaterialTheme.typography.titleMedium,color=Color.White,maxLines=2)
                 }
                 Box(Modifier.size(48.dp).background(Brush.radialGradient(listOf(Color(0xFFFFE69B),Color(0xFFDCA93B))),RoundedCornerShape(15.dp)).border(1.dp,Color.White.copy(.45f),RoundedCornerShape(15.dp)),contentAlignment=Alignment.Center) {
                     Icon(Icons.Filled.Payments,"صندوق نقدی",tint=Color(0xFF49320A),modifier=Modifier.size(27.dp))
@@ -421,23 +419,9 @@ private fun CashFundCard(
                 Text(balanceHint.ifBlank{"وجه نقد موجود"},style=MaterialTheme.typography.labelSmall,color=Color.White.copy(.65f))
                 Text(balanceText,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black,color=Color.White,maxLines=1)
             }
-            if(ownerName.isNotBlank()||location.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    if(ownerName.isNotBlank()) CashMetaPill(Icons.Filled.Person,ownerName,Modifier.weight(1f))
-                    if(location.isNotBlank()) CashMetaPill(Icons.Filled.Place,location,Modifier.weight(1f))
-                }
-            }
             Spacer(Modifier.weight(1f))
             content()
         }
-    }
-}
-
-@Composable
-private fun CashMetaPill(icon:androidx.compose.ui.graphics.vector.ImageVector,text:String,modifier:Modifier=Modifier){
-    Row(modifier.background(Color.White.copy(.08f),RoundedCornerShape(50)).border(1.dp,Color.White.copy(.11f),RoundedCornerShape(50)).padding(horizontal=9.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-        Icon(icon,null,tint=Color(0xFFFFD978),modifier=Modifier.size(14.dp));Text(text,color=Color.White.copy(.84f),style=MaterialTheme.typography.labelSmall,maxLines=1)
     }
 }
 

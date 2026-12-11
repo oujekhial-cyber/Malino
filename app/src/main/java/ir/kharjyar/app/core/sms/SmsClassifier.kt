@@ -21,14 +21,20 @@ object SmsClassifier {
 
     private val balanceKeywords = listOf("مانده", "موجودی", "مانده:", "موجودی:")
 
-    private val otpKeywords = listOf(
-        "رمز یکبار مصرف", "رمز یک‌بار مصرف", "رمز یکبارمصرف", "کد تایید", "کد تأیید",
-        "کد فعالسازی", "کد فعال‌سازی", "رمز پویا", "رمزپویای", "رمز پویای",
-        "رمز دوم پویا", "رمز دوم یکبار مصرف", "رمز دوم یک‌بار مصرف",
-        "رمز خرید اینترنتی", "رمز اینترنتی", "رمز موقت", "رمز یکبار مصرف کارت",
-        "اعتبار رمز", "زمان اعتبار رمز", "otp", "one time password", "verification code",
-        "کد ورود", "کد اعتبارسنجی", "این کد را در اختیار",
-        "رمز اول کارت", "رمز دوم کارت", "رمز جهت خرید", "رمز تراکنش", "رمز شما"
+    // Require an actual short code near a credential label. A financial receipt may
+    // legitimately contain a warning such as "رمز پویا را در اختیار دیگران نگذارید".
+    private val otpLabel = Regex(
+        "(?:رمز\\s*(?:(?:دوم|اول)\\s*)?(?:(?:پویا(?:ی)?|یک\\s*بار\\s*مصرف|موقت|اینترنتی|خرید|تراکنش)(?:\\s*(?:کارت|شما))?|شما|جهت\\s+خرید)|" +
+        "رمز\\s*(?:دوم|اول)\\s*(?:کارت|شما)?|" +
+        "رمز\\s*عبور\\s*(?:یک\\s*بار\\s*مصرف|موقت)|" +
+        "رمز\\s*[:：=]|رمز\\s+(?=\\d{4,8}(?!\\d))|" +
+        "کد\\s*(?:تایید|فعال\\s*سازی|ورود|اعتبارسنجی)|" +
+        "\\botp\\b|\\bone[\\s-]*time[\\s-]*password\\b|\\bverification[\\s-]*code\\b)"
+    )
+    private val otpCode = Regex("(?<![0-9*٭•xX])\\d{4,8}(?![0-9*٭•xX])")
+    private val otpWarning = listOf(
+        "را در اختیار", "خود را", "را افشا", "را به کسی", "هرگز", "هیچگاه",
+        "محرمانه نگه", "عدم افشا", "به اشتراک", "از افشای", "در اختیار دیگران"
     )
 
     private val securityNoticeKeywords = listOf(
@@ -43,12 +49,30 @@ object SmsClassifier {
 
     fun isOtp(body:String):Boolean {
         val text=Digits.normalizeForMatch(body).lowercase()
-        if (otpKeywords.any { text.contains(Digits.normalizeForMatch(it).lowercase()) }) return true
-        // قالب‌های بعضی بانک‌ها فقط «رمز» + کد و مهلت استفاده می‌فرستند و عبارت
-        // دقیق «رمز پویا» ندارند. ترکیب این سه نشانه محافظه‌کارانه OTP را جدا می‌کند.
-        val hasShortCode = Regex("(?<!\\d)\\d{4,8}(?!\\d)").containsMatchIn(text)
-        val hasValidityHint = listOf("معتبر", "اعتبار", "دقیقه", "ثانیه", "استفاده", "در اختیار", "افشا", "خرید اینترنتی").any(text::contains)
-        return "رمز" in text && hasShortCode && hasValidityHint
+        for (label in otpLabel.findAll(text)) {
+            val from=label.range.last+1
+            val fragment=text.substring(from, minOf(text.length,from+90))
+            for (code in otpCode.findAll(fragment)) {
+                val before=fragment.substring(0,code.range.first)
+                // Only short, local label-to-code context; do not interpret amounts,
+                // account fragments, or warnings in a transaction as a password.
+                if ('\n' in before && before.count { it=='\n' } > 1) break
+                if (otpWarning.any(before::contains)) break
+                if (listOf("مبلغ", "مانده", "موجودی", "پیگیری", "مرجع", "حساب", "تاریخ", "واریز شد", "برداشت شد", "پرداخت شد").any(before::contains)) break
+                val start=code.range.first
+                val end=code.range.last+1
+                val left=fragment.getOrNull(start-1)
+                val right=fragment.getOrNull(end)
+                if (left in listOf('/', '-', '*', '٭', '•') || right in listOf('/', '*', '٭', '•')) continue
+                // A final full stop is punctuation; comma/decimal separators only
+                // indicate a money/account number when adjacent to another digit.
+                if (left in listOf(',', '.') && fragment.getOrNull(start-2)?.isDigit() == true) continue
+                if (right in listOf(',', '.') && fragment.getOrNull(end+1)?.isDigit() == true) continue
+                if (Regex("^\\s*(?:ریال|تومان|rial|toman)(?!\\p{L})").containsMatchIn(fragment.substring(end))) continue
+                return true
+            }
+        }
+        return false
     }
 
     /**

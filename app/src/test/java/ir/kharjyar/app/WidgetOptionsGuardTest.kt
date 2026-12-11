@@ -44,7 +44,7 @@ class WidgetOptionsGuardTest {
     @Test
     fun `widget settings live on their own screen`() {
         val screen = source("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt")
-        assertTrue("پیش‌نمایش در صفحه تنظیمات ویجت نیست", screen.contains("WidgetPreview("))
+        assertTrue("پیش‌نمایش در صفحه تنظیمات ویجت نیست", screen.contains("FreeWidgetEditor("))
         assertTrue("دکمه افزودن ویجت نیست", screen.contains("requestPinAppWidget"))
 
         val settings = source("src/main/java/ir/kharjyar/app/ui/screens/SettingsScreen.kt")

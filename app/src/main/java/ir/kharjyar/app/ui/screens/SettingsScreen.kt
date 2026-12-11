@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -36,7 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -66,17 +73,21 @@ import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.data.prefs.DigitStyle
 import ir.kharjyar.app.data.prefs.ThemeMode
 import ir.kharjyar.app.ui.AppViewModel
+import ir.kharjyar.app.ui.components.ZoomSlider
 import ir.kharjyar.app.ui.components.SkinCard
 import ir.kharjyar.app.ui.components.BankLogo
 import ir.kharjyar.app.ui.components.bankCardColor
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Email
 import ir.kharjyar.app.ui.components.ComboBox
 import ir.kharjyar.app.data.db.AccountType
 import ir.kharjyar.app.ui.theme.AllSkins
 import ir.kharjyar.app.ui.theme.AppSkin
+import ir.kharjyar.app.ui.theme.LocalUnscaledDensity
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private fun formatFeePercent(value:Float):String=value.toString().trimEnd('0').trimEnd('.').let{if(it.startsWith("0."))it.removePrefix("0") else it}
 
@@ -85,6 +96,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsState()
+    val fontScalePreview by viewModel.appFontScalePreview.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val blockedSenders by viewModel.blockedSenders.collectAsState()
 
@@ -109,11 +121,12 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     ) {
         
         if (section == null) {
+            SettingsMenuRow("جست‌وجوی سراسری") { nav.navigate("globalSearch") }
             SettingsMenuRow("قالب‌ها") { nav.navigate("settings/appearance") }
             SettingsMenuRow("مدیریت حساب") { nav.navigate("settings/account") }
             SettingsMenuRow("نمایش اعداد و واحد پول") { nav.navigate("settings/numbers") }
             SettingsMenuRow("دسته‌بندی‌ها") { nav.navigate("categories") }
-            SettingsMenuRow("سطل زباله تراکنش‌ها") { nav.navigate("transactionTrash") }
+            SettingsMenuRow("سطل زباله") { nav.navigate("trash") }
             SettingsMenuRow("مجوزها و اعلان‌ها") { nav.navigate("settings/permissions") }
             SettingsMenuRow("امنیت") { nav.navigate("settings/security") }
             SettingsMenuRow("پشتیبان‌گیری و بازیابی") { nav.navigate("backup") }
@@ -129,30 +142,15 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
 
         // ---------- تم ----------
         if (section == "appearance") {
-        SectionCard("ظاهر و تم") {
-            Text("تم برنامه", style = MaterialTheme.typography.labelLarge)
-            Text(
-                "تم انتخابی روی پس‌زمینه، کارت‌ها، نمودار، دیالوگ‌ها، نوار پایین و ویجت اعمال می‌شود.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        SectionCard("قالب‌ها") {
+            Text("حالت روشنایی", style = MaterialTheme.typography.labelLarge)
+            BrightnessModeSelector(settings.themeMode) { mode ->
+                scope.launch { viewModel.settingsRepo.setThemeMode(mode) }
+            }
+            Text("حالت خودکار از تنظیمات روشنایی سیستم گوشی پیروی می‌کند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // انتخاب قالب رنگی از کمبوباکس
             ComboBox(
-                label = "حالت روشنایی",
-                options = ThemeMode.entries,
-                selected = settings.themeMode,
-                labelOf = {
-                    when (it) {
-                        ThemeMode.SYSTEM -> "پیش‌فرض سیستم (تغییر خودکار روز/شب)"
-                        ThemeMode.LIGHT -> "همیشه روشن"
-                        ThemeMode.DARK -> "همیشه تیره"
-                    }
-                },
-                onSelect = { mode -> scope.launch { viewModel.settingsRepo.setThemeMode(mode) } }
-            )
-            Text("همه تم‌ها نسخه روشن و تیره دارند؛ حالت سیستم با روز و شب گوشی تغییر می‌کند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            // انتخاب تم از کمبوباکس + پیش‌نمایش تم فعلی
-            ComboBox(
-                label = "تم",
+                label = "قالب",
                 options = AllSkins.map { it.id },
                 selected = settings.palette,
                 labelOf = { id -> AllSkins.first { it.id == id }.title },
@@ -165,7 +163,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                     }
                 }
             )
-            var fontScaleDraft by remember(settings.appFontScale) { mutableStateOf(settings.appFontScale.toFloat()) }
+            val fontScaleDraft = fontScalePreview ?: settings.appFontScale
             HorizontalDivider()
             Text("اندازه متن و اعداد", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -173,44 +171,13 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SkinCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("کوچک", style = MaterialTheme.typography.labelSmall)
-                        Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
-                        Text("بزرگ", style = MaterialTheme.typography.titleLarge)
-                    }
-                    Slider(
-                        value = fontScaleDraft,
-                        onValueChange = { fontScaleDraft = it },
-                        valueRange = 85f..130f,
-                        steps = 8,
-                        onValueChangeFinished = { scope.launch { viewModel.settingsRepo.setAppFontScale(fontScaleDraft.toInt()) } }
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${Digits.toPersian(fontScaleDraft.toInt().toString())}٪", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = { fontScaleDraft = 100f; scope.launch { viewModel.settingsRepo.setAppFontScale(100) } }) { Text("اندازه استاندارد") }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("قاب نئونی کارت اصلی", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "نور نئونی دور کارت موجودی در صفحه خانه، با رنگ تم فعال",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = settings.cardShine,
-                    onCheckedChange = { scope.launch { viewModel.settingsRepo.setCardShine(it) } }
-                )
-            }
+            Text("نمونه ۱۲۳٬۴۵۶", style = MaterialTheme.typography.titleMedium)
+            LiveFontScaleSlider(
+                value = fontScaleDraft,
+                onPreview = { viewModel.previewAppFontScale(it) },
+                onFinished = { viewModel.commitAppFontScale() }
+            )
+            TextButton(onClick = { viewModel.previewAppFontScale(100); viewModel.commitAppFontScale() }) { Text("اندازه استاندارد") }
             HorizontalDivider()
             NavRow("تنظیمات ویجت") { nav.navigate("widgetSettings") }
         }
@@ -326,6 +293,20 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
         // ---------- پول ----------
         if (section == "numbers") {
         SectionCard("نمایش اعداد و واحد پول") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("نمایش کارت اصلی صفحه خانه")
+                    Text("کارت‌های حساب مستقل از این گزینه نمایش داده می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.showHomeSummaryCard, onCheckedChange = { scope.launch { viewModel.settingsRepo.setShowHomeSummaryCard(it) } })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("نمایش مبالغ در خانه و ویجت")
+                    Text("با خاموش کردن، مبالغ ویجت هم مخفی می‌شوند.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.amountsVisible, onCheckedChange = { scope.launch { viewModel.settingsRepo.setAmountsVisible(it) } })
+            }
             ComboBox(
                 label = "واحد نمایش پول",
                 options = listOf(MoneyUnit.RIAL, MoneyUnit.TOMAN),
@@ -418,11 +399,6 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("جلوگیری از اسکرین‌شات", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "ضبط صفحه و اسکرین‌شات مسدود می‌شود و پیش‌نمایش برنامه در فهرست اخیر خالی می‌ماند",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 Switch(
                     checked = settings.secureScreen,
@@ -443,16 +419,39 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                             // فعال‌سازی قفل نیازمند تأیید هویت است
                             if (activity != null && activity.canUseBiometric()) {
                                 activity.authenticate {
-                                    scope.launch { viewModel.settingsRepo.setAppLock(true) }
+                                    scope.launch {
+                                        viewModel.settingsRepo.setAppLock(true)
+                                        if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                            Toast.makeText(context, "قفل فعال شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                 }
+                            } else {
+                                Toast.makeText(context, "ابتدا قفل صفحه یا اثر انگشت را در تنظیمات گوشی فعال کنید.", Toast.LENGTH_LONG).show()
                             }
                         } else {
-                            scope.launch { viewModel.settingsRepo.setAppLock(false) }
+                            scope.launch {
+                                viewModel.settingsRepo.setAppLock(false)
+                                if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                    Toast.makeText(context, "قفل غیرفعال شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     }
                 )
             }
             if (settings.appLockEnabled) {
+                WidgetNumbersLockSetting(
+                    checked = settings.widgetShowNumbersWhenLocked,
+                    onCheckedChange = { show ->
+                        scope.launch {
+                            viewModel.settingsRepo.setWidgetShowNumbersWhenLocked(show)
+                            if (!ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)) {
+                                Toast.makeText(context, "تنظیم ذخیره شد، اما به‌روزرسانی ویجت انجام نشد.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                )
                 Text("زمان قفل پس از خروج", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0 to "فوری", 60 to "۱ دقیقه", 300 to "۵ دقیقه").forEach { (sec, label) ->
@@ -464,11 +463,6 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                     }
                 }
             }
-            Text(
-                "قفل برنامه فقط رابط کاربری را می‌بندد و جایگزین رمزنگاری دیتابیس نیست.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         }
 
@@ -481,7 +475,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
         if (section == "privacy") {
         SectionCard("حریم خصوصی") {
             Text(
-                "خرج‌یار فقط با اجازه شما پیامک‌های مالی را بررسی می‌کند؛ رمزهای یک‌بارمصرف و پیامک‌های شخصی ذخیره نمی‌شوند. اطلاعات مالی، تصاویر چک و دفتر بدهی روی همین گوشی می‌مانند و برای سازنده ارسال نمی‌شوند. اینترنت فقط برای دریافت هواشناسی شهر انتخابی استفاده می‌شود.",
+                "خرج‌یار فقط با اجازه شما پیامک‌های مالی را بررسی می‌کند؛ رمزهای یک‌بارمصرف و پیامک‌های شخصی ذخیره نمی‌شوند. اطلاعات مالی، تصاویر چک و دفتر بدهی روی همین گوشی می‌مانند و برای سازنده ارسال نمی‌شوند. تشخیص گفتار با اجازه میکروفون و توسط سرویس گوشی انجام می‌شود و ممکن است از اینترنت استفاده کند؛ هواشناسی و خدمات اختیاری نیز از اینترنت استفاده می‌کنند.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -501,13 +495,79 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 Text("روبیکا — لینک به‌زودی", style = MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
                 Text("نسخه ۱.۰.۰")
-                Text("حریم خصوصی: اطلاعات مالی، پیامک‌ها، تصاویر چک و دفتر بدهی در فضای خصوصی و رمزنگاری‌شده برنامه نگهداری می‌شوند. هیچ داده مالی برای سازنده ارسال نمی‌شود. اینترنت فقط برای هواشناسی شهر انتخابی استفاده می‌شود.", style = MaterialTheme.typography.bodySmall)
+                Text("حریم خصوصی: اطلاعات مالی، پیامک‌ها، تصاویر چک و دفتر بدهی در فضای خصوصی و رمزنگاری‌شده برنامه نگهداری می‌شوند. هیچ داده مالی برای سازنده ارسال نمی‌شود. تشخیص گفتار با اجازه میکروفون توسط سرویس گوشی انجام می‌شود و ممکن است اینترنت لازم داشته باشد.", style = MaterialTheme.typography.bodySmall)
             } },
             confirmButton = { TextButton({ showAbout = false }) { Text("بستن") } }
         )
     }
 }
 
+
+/** Applies whenever app lock is enabled, including while the app is temporarily unlocked. */
+@Composable
+internal fun WidgetNumbersLockSetting(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("نمایش مبالغ ویجت با قفل برنامه", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "با خاموش بودن این گزینه، تا وقتی قفل برنامه فعال است مبالغ در ویجت پنهان می‌مانند. تنظیم نمایش مبالغ هم رعایت می‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.testTag("widget-numbers-with-lock"))
+    }
+}
+
+/** Keep the touch handler at system density while the rest of the app rescales live.
+ * Changing a pointer node's density cancels an active gesture in Compose. */
+@Composable
+internal fun LiveFontScaleSlider(value: Int, onPreview: (Int) -> Unit, onFinished: () -> Unit) {
+    val systemDensity = LocalUnscaledDensity.current ?: LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides systemDensity) {
+        ZoomSlider(
+            value = value.toFloat(),
+            onValueChange = { onPreview(it.roundToInt()) },
+            valueRange = 85f..130f,
+            valueLabel = "${Digits.toPersian(value.toString())}٪",
+            accessibilityLabel = "اندازه متن و اعداد",
+            onValueChangeFinished = onFinished
+        )
+    }
+}
+
+/** Three explicit choices; system mode follows Android's current day/night configuration. */
+@Composable
+internal fun BrightnessModeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    val options = listOf(
+        Triple(ThemeMode.LIGHT, "روشن", Icons.Filled.LightMode),
+        Triple(ThemeMode.DARK, "شب", Icons.Filled.DarkMode),
+        Triple(ThemeMode.SYSTEM, "خودکار", Icons.Filled.Brightness6)
+    )
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (mode, label, icon) ->
+            val active = selected == mode
+            val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(
+                modifier = Modifier.weight(1f).testTag("brightness-${mode.name}")
+                    .clip(RoundedCornerShape(14.dp))
+                    .selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(mode) })
+                    .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f))
+                    .border(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = .7f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .padding(vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+                Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SectionCard(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {

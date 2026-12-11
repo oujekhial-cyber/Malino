@@ -22,14 +22,17 @@ class ManualSmsAndWidgetEditorGuardTest {
         assertTrue(weather.contains("☁️"))
     }
 
-    @Test fun `widget editor drags elements on preview and has independent visibility controls`() {
+    @Test fun `widget editor drags elements without a visibility controls card`() {
         val screen = File("src/main/java/ir/kharjyar/app/ui/screens/WidgetSettingsScreen.kt").readText()
-        val preview = File("src/main/java/ir/kharjyar/app/ui/components/WidgetPreview.kt").readText()
-        assertTrue(preview.contains("detectDragGestures"))
-        assertTrue(screen.contains("setWidgetTitleAlign"))
-        assertTrue(screen.contains("setWidgetClockVAlign"))
-        assertTrue(screen.contains("setWidgetShowTitle"))
-        assertTrue(screen.contains("setWidgetShowClock"))
-        assertTrue(screen.contains("setWidgetShowDates"))
+        val editor = File("src/main/java/ir/kharjyar/app/ui/components/FreeWidgetEditor.kt").readText()
+        assertTrue(editor.contains("detectDragGesturesAfterLongPress"))
+        assertTrue(screen.contains("FreeWidgetEditor(draft"))
+        assertTrue(screen.contains("setWidgetFreePlacement(draft.encode())"))
+        assertTrue(screen.contains("resetWidgetPlacement()"))
+        assertFalse(screen.contains("WidgetCard(\"نمایش اجزا\")"))
+        val renderer = File("src/main/java/ir/kharjyar/app/widget/KharjYarWidget.kt").readText()
+        assertTrue(renderer.contains("settings.widgetShowTitle"))
+        assertTrue(renderer.contains("settings.widgetShowClock"))
+        assertTrue(renderer.contains("settings.widgetShowDates"))
     }
 }

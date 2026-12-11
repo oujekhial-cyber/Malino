@@ -101,8 +101,27 @@ object GoldPriceService {
 
     /** پروفایل عمومی فلزات گران‌بهای رایج؛ مقدار ناموجود هرگز تخمین زده نمی‌شود. */
     private val preciousMetalProfiles = mapOf(
-        "GOLD18" to "geram18", "GOLD24" to "geram24", "MESGHAL" to "mesghal", "SILVER" to "silver_999"
+        "GOLD18" to "geram18", "GOLD24" to "geram24", "MESGHAL" to "mesghal", "MELTED" to "gold_futures", "SILVER" to "silver_999"
     )
+
+    /** Voice results only use an explicitly labelled current quote on the instrument page.
+     * Do not fall back to history, another instrument's JSON, cache, or calculated prices. */
+    fun parseVoiceCurrentRial(html:String, profile:String):Long? {
+        val text=html.replace(Regex("(?is)<script[^>]*>.*?</script>")," ")
+            .replace(Regex("(?is)<style[^>]*>.*?</style>")," ")
+            .replace(Regex("(?s)<[^>]+>")," ").replace("&nbsp;"," ").replace("&#44;",",")
+            .replace(Regex("\\s+")," ")
+        val raw=Regex("نرخ فعلی\\s*[:：]*\\s*([0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬]{3,})")
+            .find(text)?.groupValues?.get(1) ?: return null
+        val value=digitsToLong(raw) ?: return null
+        return value.takeIf { it >= if(profile=="geram18") 1_000_000L else 1_000L }
+    }
+    suspend fun voiceMarketRial(code:String):Long? {
+        val profile=preciousMetalProfiles[code] ?: return null
+        return withContext(Dispatchers.IO) {
+            fetch("https://www.tgju.org/profile/$profile")?.let { parseVoiceCurrentRial(it,profile) }
+        }
+    }
 
     suspend fun preciousMetalRial(code:String):Long? = preciousMetalProfiles[code]?.let { currentRial(it) }
 

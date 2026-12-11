@@ -13,8 +13,7 @@ class CashFundModernCardGuardTest {
             "Brush.linearGradient",
             "Brush.radialGradient",
             "Icons.Filled.Payments",
-            "CashMetaPill(Icons.Filled.Person",
-            "CashMetaPill(Icons.Filled.Place",
+            "cashCardTitle(title, ownerName)",
             "صندوق نقدی",
             "Color(0xFFFFD978)"
         ).forEach { assertTrue(it,card.contains(it)) }

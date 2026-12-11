@@ -7,9 +7,10 @@ import org.junit.Test
 class WithdrawalBalanceValidationGuardTest {
  @Test fun `manual withdrawal and either side of own transfer validate source balance`() {
   val source=File("src/main/java/ir/kharjyar/app/ui/screens/ManualEntryScreen.kt").readText()
-  assertTrue(source.contains("val sourceAccountId=when{internalTransfer&&direction==TxDirection.DEPOSIT->targetAccountId"))
+  assertTrue(source.contains("internalTransfer&&direction==TxDirection.DEPOSIT&&counterpartChoice==CounterpartChoice.CREATE->targetAccountId"))
+  assertTrue(source.contains("direction==TxDirection.WITHDRAW||presetTransfer->acc"))
   assertTrue(source.contains("AccountBalance.estimate(it,allTx).rial"))
-  assertTrue(source.contains("amount>available->error=\"مانده حساب"))
+  assertTrue(source.contains("amount>available -> error=\"مانده حساب"))
   assertTrue(source.contains("کمتر از مبلغ برداشت است"))
  }
 

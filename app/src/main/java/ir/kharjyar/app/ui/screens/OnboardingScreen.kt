@@ -193,7 +193,7 @@ fun OnboardingScreen(viewModel: AppViewModel) {
                 FeatureCard(
                     icon = { Icon(Icons.Filled.PrivacyTip, null, tint = MaterialTheme.colorScheme.primary) },
                     title = "حریم خصوصی",
-                    text = "همه پردازش‌ها روی همین گوشی انجام می‌شود. فقط پیامک‌های مالی ذخیره می‌شوند؛ رمز یک‌بارمصرف و پیامک شخصی ذخیره نمی‌شود. هیچ داده‌ای از برنامه به جایی ارسال نمی‌شود و برنامه اینترنت لازم ندارد."
+                    text = "اطلاعات مالی روی گوشی نگهداری می‌شود. تبدیل گفتار با اجازه میکروفون توسط سرویس گوشی انجام می‌شود و ممکن است به اینترنت نیاز داشته باشد؛ خدمات اختیاری آنلاین نیز نیازمند اینترنت‌اند."
                 )
                 FeatureCard(
                     icon = { Icon(Icons.Filled.Lock, null, tint = MaterialTheme.colorScheme.primary) },

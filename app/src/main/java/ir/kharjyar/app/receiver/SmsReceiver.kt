@@ -31,6 +31,8 @@ class SmsReceiver : BroadcastReceiver() {
         val sender = messages[0].displayOriginatingAddress ?: return
         val body = messages.joinToString(separator = "") { it.messageBody ?: "" }
         if (body.isBlank()) return
+        // No credential message should enter the civic, brokerage, or bank pipelines.
+        if (ir.kharjyar.app.core.sms.SmsClassifier.isOtp(body)) return
         val receivedAt = messages[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
 
         val app = context.applicationContext as? KharjYarApp ?: return
@@ -45,9 +47,7 @@ class SmsReceiver : BroadcastReceiver() {
                 val civicKind = if(registeredBillId!=null) ir.kharjyar.app.data.db.CivicMessageKind.UTILITY_BILL else ir.kharjyar.app.core.sms.CivicSmsClassifier.classify(sender, body)
                 civicKind?.let { kind ->
                     val utilityBillId = if (kind == ir.kharjyar.app.data.db.CivicMessageKind.UTILITY_BILL) registeredBillId else null
-                    // قبض ناشناس وارد هیچ محل حدسی نمی‌شود؛ ابتدا باید شناسه آن در
-                    // «قبوض خدماتی» معرفی شده باشد.
-                    if (kind == ir.kharjyar.app.data.db.CivicMessageKind.UTILITY_BILL && utilityBillId == null) return@launch
+                    // قبض بدون شناسهٔ ثبت‌شده هم درج می‌شود؛ شناسهٔ پروفایل فقط در صورت تطابق لینک می‌شود.
                     val vehicleId = if (kind == ir.kharjyar.app.data.db.CivicMessageKind.TRAFFIC_FINE) {
                         ir.kharjyar.app.core.sms.IranianPlateMatcher.uniqueVehicleId(body, civicDao.allVehiclesOnce())
                     } else null

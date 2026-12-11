@@ -25,10 +25,11 @@ class SmartCheckAndVoicePauseTest {
         assertTrue(checks.contains("parseCheckDraftDate"))
     }
 
-    @Test fun `speech recognizer allows multi second pauses`() {
-        val quick=File("src/main/java/ir/kharjyar/app/ui/screens/QuickAddScreen.kt").readText()
-        assertTrue(quick.contains("EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L"))
-        assertTrue(quick.contains("EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_500L"))
-        assertTrue(quick.contains("EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15_000L"))
+    @Test fun `speech recognizer times out after five seconds without speech`() {
+        val voice=File("src/main/java/ir/kharjyar/app/ui/components/VoiceCaptureDialog.kt").readText()
+        assertTrue(voice.contains("VOICE_SILENCE_TIMEOUT_MS = 5_000L"))
+        assertTrue(voice.contains("handler.postDelayed(silenceTimeout, VOICE_SILENCE_TIMEOUT_MS)"))
+        assertTrue(voice.contains("handler.removeCallbacks(silenceTimeout)"))
+        assertTrue(voice.contains("EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, VOICE_SILENCE_TIMEOUT_MS"))
     }
 }

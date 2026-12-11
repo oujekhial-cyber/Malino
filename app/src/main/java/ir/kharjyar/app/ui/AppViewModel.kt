@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -32,6 +33,7 @@ import java.time.temporal.ChronoUnit
  * ViewModel سراسری: تنظیمات، وضعیت قفل و جریان‌های داده مشترک.
  */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val reportFilterSession = ir.kharjyar.app.ui.screens.ReportFilterSession()
 
     data class PendingObligationDraft(
         val action: String,
@@ -111,6 +113,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<AppSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    private val fontScaleController = FontScalePreviewController(
+        viewModelScope, settings.map { it.appFontScale }, settingsRepo::setAppFontScale
+    )
+    val appFontScalePreview: StateFlow<Int?> = fontScaleController.preview
+    fun previewAppFontScale(value: Int) = fontScaleController.preview(value)
+    fun commitAppFontScale() = fontScaleController.commit()
 
     val accounts: StateFlow<List<AccountEntity>> = repo.accountDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -229,31 +238,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, MonthSummary())
 
     // ---------- قفل برنامه ----------
-    private val _locked = MutableStateFlow(false)
+    private val lockSession = LockSession()
+    private val _locked = MutableStateFlow(true)
     val locked: StateFlow<Boolean> = _locked
-    private var backgroundedAt: Long = 0
+    private val _securityReady = MutableStateFlow(false)
+    val securityReady: StateFlow<Boolean> = _securityReady
+    private var securityObservationStarted = false
 
     fun onAppStart() {
-        if (settings.value.appLockEnabled) _locked.value = true
-        // تراکنش‌های بیش از ۳۰ روز مانده در سطل زباله، بدون دخالت کاربر پاک می‌شوند.
+        if (!securityObservationStarted) {
+            securityObservationStarted = true
+            viewModelScope.launch {
+                // Do not use settings.value's default: it can say lock is disabled before
+                // DataStore has read the real preference. On failure, stay closed.
+                try {
+                    settingsRepo.settings.collect { stored ->
+                        lockSession.settingsLoaded(stored.appLockEnabled, stored.lockTimeoutSeconds)
+                        _locked.value = lockSession.locked
+                        _securityReady.value = lockSession.ready
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    lockSession.failClosed()
+                    _locked.value = true
+                    _securityReady.value = false
+                }
+            }
+        }
         viewModelScope.launch {
+            ir.kharjyar.app.work.ObligationTrash.purgeExpired(getApplication<Application>(), repo.db)
             repo.txDao.purgeTrashOlderThan(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
             repo.txDao.purgeOrphanAttachments()
         }
     }
 
     fun onAppBackground() {
-        backgroundedAt = System.currentTimeMillis()
+        lockSession.background(android.os.SystemClock.elapsedRealtime())
     }
 
     fun onAppForeground() {
-        val s = settings.value
-        if (s.appLockEnabled && backgroundedAt > 0 &&
-            System.currentTimeMillis() - backgroundedAt > s.lockTimeoutSeconds * 1000L
-        ) {
-            _locked.value = true
-        }
+        lockSession.foreground(android.os.SystemClock.elapsedRealtime())
+        _locked.value = lockSession.locked
     }
 
-    fun unlock() { _locked.value = false }
+    fun unlock() {
+        lockSession.authenticated()
+        _locked.value = lockSession.locked
+    }
 }

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RateReview
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material3.Badge
@@ -138,7 +139,11 @@ import ir.kharjyar.app.ui.screens.ChecksScreen
 import ir.kharjyar.app.ui.screens.TemplateTrainScreen
 import ir.kharjyar.app.ui.screens.TransactionEditScreen
 import ir.kharjyar.app.ui.screens.TransactionsScreen
-import ir.kharjyar.app.ui.screens.TransactionTrashScreen
+import ir.kharjyar.app.ui.screens.TrashScreen
+import ir.kharjyar.app.ui.screens.GlobalSearchScreen
+import ir.kharjyar.app.ui.screens.SearchNoteScreen
+import ir.kharjyar.app.ui.screens.FinancialCalendarScreen
+import ir.kharjyar.app.ui.screens.BalanceExplanationScreen
 import ir.kharjyar.app.ui.screens.WidgetSettingsScreen
 import ir.kharjyar.app.ui.screens.CivicCenterScreen
 import ir.kharjyar.app.ui.screens.ProfileScreen
@@ -155,18 +160,25 @@ import kotlinx.coroutines.launch
 fun AppRoot(
     viewModel: AppViewModel,
     initialDestination: String?,
-    onRequestBiometric: (onSuccess: () -> Unit) -> Unit
+    onRequestBiometric: (onSuccess: () -> Unit) -> Unit,
+    onRequestDeviceCredential: (onSuccess: () -> Unit) -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
+    val fontScalePreview by viewModel.appFontScalePreview.collectAsState()
     val locked by viewModel.locked.collectAsState()
+    val securityReady by viewModel.securityReady.collectAsState()
 
-    KharjYarTheme(themeMode = settings.themeMode, palette = settings.palette, appFontScale = settings.appFontScale) {
+    KharjYarTheme(themeMode = settings.themeMode, palette = settings.palette, appFontScale = fontScalePreview ?: settings.appFontScale) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AppBackdrop {
                     when {
+                        !securityReady -> Box(Modifier.fillMaxSize())
+                        locked -> LockScreen(
+                            onUnlockRequest = { onRequestBiometric { viewModel.unlock() } },
+                            onDeviceCredentialRequest = { onRequestDeviceCredential { viewModel.unlock() } }
+                        )
                         !settings.onboardingDone -> OnboardingScreen(viewModel)
-                        locked -> LockScreen(onUnlockRequest = { onRequestBiometric { viewModel.unlock() } })
                         else -> {
                             AutoPinWidget(viewModel, settings)
                             MainScaffold(viewModel, initialDestination)
@@ -224,35 +236,6 @@ private fun AutoPinWidget(viewModel: AppViewModel, settings: ir.kharjyar.app.dat
     }
 }
 
-@Composable
-private fun LockScreen(onUnlockRequest: () -> Unit) {
-    LaunchedEffect(Unit) { onUnlockRequest() }
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Filled.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            "خرج‌یار قفل است",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 16.dp)
-        )
-        Text(
-            "اطلاعات مالی تا تأیید هویت نمایش داده نمی‌شوند",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-        Button(onClick = onUnlockRequest) { Text("باز کردن قفل") }
-    }
-}
-
 private data class DrawerEntry(
     val route: String,
     val label: String,
@@ -265,6 +248,7 @@ private val drawerEntries = listOf(
     DrawerEntry("home", "خانه", Icons.Filled.Home),
     DrawerEntry("transactions", "تراکنش‌ها", Icons.AutoMirrored.Filled.ReceiptLong),
     DrawerEntry("reports", "گزارش‌ها", Icons.Filled.BarChart),
+    DrawerEntry("financialCalendar", "تقویم مالی", Icons.Filled.BarChart),
     DrawerEntry("accounts", "مدیریت حساب‌ها", Icons.Filled.AccountBalance),
     DrawerEntry("categories", "دسته‌بندی‌ها", Icons.Filled.Category),
     DrawerEntry("review", "پیامک‌های بررسی‌نشده", Icons.Filled.RateReview, badge = true),
@@ -364,6 +348,7 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    var checkImmersive by remember { mutableStateOf(false) }
 
     // پیش از باز کردن فرم، نوع تراکنش پرسیده می‌شود تا هر صفحه ساده‌تر بماند.
     var showDirectionChooser by rememberSaveable { mutableStateOf(false) }
@@ -397,6 +382,7 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
     ModalNavigationDrawer(
         modifier = Modifier,
         drawerState = drawerState,
+        gesturesEnabled = drawerGesturesEnabled(currentRoute, checkImmersive),
         scrimColor = Color.Black.copy(alpha = 0.55f),
         drawerContent = {
             ModalDrawerSheet(
@@ -542,9 +528,12 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                     )
                 }
                 composable("reports") { ReportsScreen(viewModel) }
+                composable("financialCalendar") { FinancialCalendarScreen(viewModel, navController) }
+                composable("globalSearch") { GlobalSearchScreen(viewModel, navController) }
+                composable("searchNote/{id}") { entry -> SearchNoteScreen(viewModel, navController, entry.arguments?.getString("id")?.toLongOrNull() ?: -1L) }
                 composable("settings") { SettingsScreen(viewModel, navController) }
                 composable("settings/{section}") { back -> SettingsScreen(viewModel, navController, back.arguments?.getString("section")) }
-                composable("transactionTrash") { TransactionTrashScreen(viewModel) { navController.popBackStack() } }
+                composable("trash") { TrashScreen(viewModel) { navController.popBackStack() } }
                 composable("widgetSettings") { WidgetSettingsScreen(viewModel) }
                 composable("manual") { ManualEntryScreen(viewModel, navController) }
                 composable("manual/{dir}") { entry ->
@@ -567,8 +556,8 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                 composable("reviewImport?accountId={accountId}",arguments=listOf(navArgument("accountId"){type=NavType.LongType;defaultValue=-1L})){entry->BankSmsHubScreen(viewModel,navController,initialTab=1,initialAccountId=entry.arguments?.getLong("accountId")?.takeIf{it>0})}
                 composable("debts") { DebtsScreen(viewModel) }
                 composable("debts/{debtId}") { entry -> DebtsScreen(viewModel,entry.arguments?.getString("debtId")?.toLongOrNull()) }
-                composable("checks") { ChecksScreen(viewModel) }
-                composable("checks/{checkId}") { entry -> ChecksScreen(viewModel,entry.arguments?.getString("checkId")?.toLongOrNull()) }
+                composable("checks") { ChecksScreen(viewModel, onImmersiveChanged = { checkImmersive = it }) }
+                composable("checks/{checkId}") { entry -> ChecksScreen(viewModel,entry.arguments?.getString("checkId")?.toLongOrNull(), onImmersiveChanged = { checkImmersive = it }) }
                 composable("loans") { LoansScreen(viewModel) }
                 composable("loans/{loanId}/{installmentId}") { entry -> LoansScreen(viewModel,entry.arguments?.getString("loanId")?.toLongOrNull(),entry.arguments?.getString("installmentId")?.toLongOrNull()) }
                 composable("assets") { AssetsScreen(viewModel) }
@@ -576,10 +565,14 @@ private fun MainScaffold(viewModel: AppViewModel, initialDestination: String?) {
                 composable("reminders") { RemindersScreen(viewModel, navController) }
                 composable("reminders/{focusId}") { entry -> RemindersScreen(viewModel, navController, entry.arguments?.getString("focusId")?.toLongOrNull()) }
                 composable("civicCenter") { CivicCenterScreen(viewModel) }
+                composable("civicCenter/{kind}") { entry -> CivicCenterScreen(viewModel, entry.arguments?.getString("kind")?.toIntOrNull()) }
                 composable("vehicles") { VehiclesScreen(viewModel) }
                 composable("profile") { ProfileScreen(viewModel, navController) }
                 composable("blockedSenders") { BlockedSendersScreen(viewModel) }
                 composable("accounts") { AccountsScreen(viewModel, navController) }
+                composable("balanceExplanation/{id}") { entry ->
+                    BalanceExplanationScreen(viewModel, navController, entry.arguments?.getString("id")?.toLongOrNull() ?: -1L)
+                }
                 composable("accountEdit/{id}") { entry ->
                     AccountEditScreen(viewModel, navController, entry.arguments?.getString("id")?.toLongOrNull() ?: 0L)
                 }
@@ -887,12 +880,20 @@ private fun DrawerRow(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val sakuraSelected = selected && skin.id == ir.kharjyar.app.data.prefs.Palette.SAKURA && !skin.dark
+    val selectedContent = if (sakuraSelected) Color.White else skin.accent
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (selected) Modifier.shadow(
+                elevation = 8.dp, shape = shape, clip = false,
+                ambientColor = skin.accent.copy(alpha = 0.36f),
+                spotColor = skin.accent.copy(alpha = 0.45f)
+            ) else Modifier)
             .clip(shape)
             .background(
-                if (selected) Brush.horizontalGradient(
+                if (sakuraSelected) Brush.horizontalGradient(listOf(skin.accent, skin.accent))
+                else if (selected) Brush.horizontalGradient(
                     listOf(skin.accent.copy(alpha = 0.22f), Color.Transparent)
                 ) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
             )
@@ -905,20 +906,20 @@ private fun DrawerRow(
             modifier = Modifier
                 .size(width = 3.dp, height = 18.dp)
                 .clip(CircleShape)
-                .background(if (selected) skin.accent else Color.Transparent)
+                .background(if (selected) selectedContent else Color.Transparent)
         )
         Spacer(Modifier.width(10.dp))
         Icon(
             entry.icon,
             contentDescription = entry.label,
-            tint = if (selected) skin.accent else skin.onBackdrop.copy(alpha = 0.75f),
+            tint = if (selected) selectedContent else skin.onBackdrop.copy(alpha = 0.75f),
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(12.dp))
         Text(
             entry.label,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) skin.accent else skin.onBackdrop,
+            color = if (selected) selectedContent else skin.onBackdrop,
             modifier = Modifier.weight(1f)
         )
         if (badgeCount > 0) {

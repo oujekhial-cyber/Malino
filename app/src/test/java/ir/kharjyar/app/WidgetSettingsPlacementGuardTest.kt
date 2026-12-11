@@ -10,6 +10,6 @@ class WidgetSettingsPlacementGuardTest {
   val appearance=source.substringAfter("if (section == \"appearance\")").substringBefore("// ---------- حساب پیش‌فرض ----------")
   assertFalse(mainMenu.contains("widgetSettings"))
   assertTrue(appearance.contains("NavRow(\"تنظیمات ویجت\") { nav.navigate(\"widgetSettings\") }"))
-  assertTrue(appearance.indexOf("ظاهر و تم")<appearance.indexOf("تنظیمات ویجت"))
+  assertTrue(appearance.indexOf("SectionCard(\"قالب‌ها\")")<appearance.indexOf("تنظیمات ویجت"))
  }
 }

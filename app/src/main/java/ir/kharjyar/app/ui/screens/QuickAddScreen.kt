@@ -1,9 +1,18 @@
 package ir.kharjyar.app.ui.screens
 
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import ir.kharjyar.app.ui.components.VoiceCaptureDialog
+import ir.kharjyar.app.ui.components.PulsingVoiceButton
+import ir.kharjyar.app.ui.components.rememberVoiceAnswerSpeaker
+import ir.kharjyar.app.ui.components.VoiceResultDialog
+import ir.kharjyar.app.ui.components.VoiceResultContent
+import ir.kharjyar.app.ui.components.VoiceResultRow
+import ir.kharjyar.app.core.nlp.VoiceAccountMatch
+import ir.kharjyar.app.core.nlp.VoiceAccountQuery
+import ir.kharjyar.app.core.nlp.VoiceQuery
+import ir.kharjyar.app.core.nlp.VoiceQueryParser
+import ir.kharjyar.app.core.nlp.VoiceFineQuery
+import ir.kharjyar.app.core.nlp.VoiceFineResult
+import ir.kharjyar.app.assets.GoldPriceService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +85,9 @@ import ir.kharjyar.app.ui.components.PersianDateField
 import ir.kharjyar.app.ui.components.SkinCard
 import ir.kharjyar.app.ui.theme.LocalAppSkin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 
 /**
  * ثبت سریع تراکنش با یک جمله فارسی.
@@ -84,7 +96,7 @@ import kotlinx.coroutines.launch
  * برنامه مبلغ، حساب، دسته و تاریخ را درمی‌آورد. نتیجه همیشه اول نمایش داده
  * می‌شود و بدون تأیید کاربر چیزی ثبت نمی‌شود.
  *
- * تمام تحلیل روی خود گوشی انجام می‌شود؛ هیچ داده‌ای به اینترنت نمی‌رود.
+ * تحلیل محلی است مگر اینکه دستیار آنلاین فعال باشد؛ تبدیل گفتار ممکن است توسط سرویس گوشی انجام شود.
  */
 @Composable
 fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
@@ -115,80 +127,176 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     var mutationError by remember { mutableStateOf<String?>(null) }
     var settingsCommand by remember { mutableStateOf<SettingsCommand?>(null) }
     var settingsResult by remember { mutableStateOf<String?>(null) }
+    var voiceAnswer by remember { mutableStateOf<String?>(null) }
+    var resultDialog by remember { mutableStateOf<VoiceResultContent?>(null) }
+    var resultDialogOpen by remember { mutableStateOf(false) }
+    var speechNotice by remember { mutableStateOf<String?>(null) }
+    var queryLoading by remember { mutableStateOf(false) }
+    var showVoiceGuide by remember { mutableStateOf(false) }
+    val answerSpeaker = rememberVoiceAnswerSpeaker { speechNotice = "گویندهٔ فارسی آفلاین در دسترس نیست؛ پاسخ به‌صورت متنی نمایش داده شد." }
 
     val activeAccounts = accounts.filter { !it.archived }
     val context = LocalContext.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
-    // آیا این گوشی اصلاً برنامه تبدیل گفتار به متن دارد؟
-    val voiceAvailable = remember {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .resolveActivity(context.packageManager) != null
+    var showVoice by remember { mutableStateOf(false) }
+    fun startVoice() {
+        voiceError = null; showVoice = true
     }
-
-    /**
-     * تبدیل گفتار به متن با برنامه سیستمی اندروید.
-     * چون ضبط صدا را همان برنامه انجام می‌دهد، خرج‌یار به مجوز میکروفون نیاز ندارد.
-     */
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val spoken = result.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-            ?.trim()
-        if (!spoken.isNullOrBlank()) {
-            // برخی نسخه‌های موتور گفتار گوگل واژه رایج «سوپرمارکت» را به‌اشتباه
-            // سانسور می‌کنند (س***مارکت). فقط همین الگوی شناخته‌شده را محلی اصلاح می‌کنیم.
+    if (showVoice) VoiceCaptureDialog(
+        onResult = { spoken ->
+            showVoice = false
             input = sanitizeSpeechText(spoken)
             voiceError = null
             analyzeSpokenCommand = true
-        }
+        },
+        onDismiss = { showVoice = false },
+        onError = { message -> showVoice = false; voiceError = message }
+    )
+
+    fun differentPalette(current:Palette):Palette {
+        val minimal = setOf(Palette.MINIMAL_DAY, Palette.MINIMAL_NIGHT)
+        return Palette.entries.filter { candidate -> candidate != current && !(current in minimal && candidate in minimal) }.random()
     }
 
-    fun startVoice() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-            // به کاربر اجازه مکث طبیعی میان بخش‌های یک فرمان طولانی داده می‌شود.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15_000L)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "فرمان کامل را بگویید؛ هنگام مکث منتظر می‌مانم")
-        }
-        val ok = runCatching { speechLauncher.launch(intent); true }.getOrDefault(false)
-        if (!ok) {
-            voiceError = "تبدیل گفتار به متن در دسترس نیست؛ لطفاً تایپ کنید."
-        }
-    }
-
-    // ورود به صفحه «ثبت سریع» بلافاصله موتور گفتار سیستم/گوگل را باز می‌کند؛
-    // خود صفحه نیز پشت آن آماده است و در صورت لغو، تایپ دستی در دسترس می‌ماند.
-    LaunchedEffect(voiceAvailable) {
-        if (voiceAvailable) startVoice()
-    }
-
-    fun handleSettingsCommand(command:SettingsCommand):Boolean {
+    fun handleSettingsCommand(command:SettingsCommand, spoken:Boolean):Boolean {
         settingsResult=null
         when(command) {
             SettingsCommand.Backup->{nav.navigate("backup");return true}
             SettingsCommand.ManageCategories->{nav.navigate("categories");return true}
             is SettingsCommand.AddCategory->{viewModel.prepareFeatureCommand(AppViewModel.PendingFeatureCommand("category_create",null,command.name,input));nav.navigate("categories");return true}
+            is SettingsCommand.Brightness -> if(spoken) { scope.launch { viewModel.settingsRepo.setThemeMode(command.mode);settingsResult="حالت نمایش تغییر کرد.";input="" } } else settingsCommand=command
+            is SettingsCommand.Theme -> if(spoken) { scope.launch { val selected=command.palette?:differentPalette(settings.palette);viewModel.settingsRepo.setPalette(selected);settingsResult="قالب برنامه تغییر کرد.";input="" } } else settingsCommand=command
+            is SettingsCommand.AmountsVisibility -> if(spoken) {
+                scope.launch {
+                    try {
+                        val widgetUpdated=viewModel.settingsRepo.setAmountsVisible(command.visible)
+                        val result=when {
+                            !widgetUpdated -> "تنظیم مبالغ ذخیره شد، اما بروزرسانی ویجت ناموفق بود؛ نمایش ویجت را بررسی کنید."
+                            command.visible -> "نمایش مبالغ خانه و ویجت فعال شد."
+                            else -> "مبالغ خانه و ویجت پنهان شدند."
+                        }
+                        settingsResult=result
+                        input=""
+                        answerSpeaker.speak(result)
+                    } catch (cancelled:CancellationException) { throw cancelled }
+                      catch (_:Exception) { settingsResult="تغییر نمایش مبالغ انجام نشد؛ دوباره تلاش کنید." }
+                }
+            } else settingsCommand=command
             else->settingsCommand=command
         }
         return true
     }
 
-    fun analyze() {
+    if(resultDialogOpen) resultDialog?.let { content ->
+        VoiceResultDialog(content, speechNotice) { resultDialogOpen=false }
+    }
+
+    fun handleVoiceQuery(spoken:Boolean):Boolean {
+        val query=VoiceQueryParser.parse(input) ?: return false
+        if(query == VoiceQuery.Help) { showVoiceGuide=true; return true }
+        if(queryLoading) return true
+        val commandText=input
+        val usesDialog=query==VoiceQuery.Gold18 || query==VoiceQuery.AccountBalance || query==VoiceQuery.AccountMonthly
+        val title=when(query){VoiceQuery.Gold18->"نرخ طلا";VoiceQuery.AccountBalance->"موجودی حساب";VoiceQuery.AccountMonthly->"گزارش این ماه";else->"پاسخ فرمان"}
+        if(usesDialog) { resultDialog=VoiceResultContent(title,loading=true);resultDialogOpen=true }
+        autoRegisterPending=false
+        queryLoading=true; voiceAnswer=null; speechNotice=null
+        scope.launch {
+            var dialogContent:VoiceResultContent?=null
+            val result = try {
+                when(query) {
+                    VoiceQuery.Gold18 -> {
+                        val codes=listOf("GOLD18","GOLD24","MESGHAL","MELTED")
+                        val rates=coroutineScope { codes.associateWith { code -> async { GoldPriceService.voiceMarketRial(code) } }.mapValues { it.value.await() } }
+                        val rows=listOf(
+                            VoiceResultRow("طلای ۱۸ عیار",rates["GOLD18"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر گرم",true),
+                            VoiceResultRow("طلای ۲۴ عیار",rates["GOLD24"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر گرم"),
+                            VoiceResultRow("مثقال طلا",rates["MESGHAL"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر مثقال"),
+                            VoiceResultRow("آبشده نقدی",rates["MELTED"]?.let{Money.format(it,settings.moneyUnit)}?:"دریافت نشد","هر مثقال")
+                        )
+                        val fetchedAt=PersianDate.formatDateTime(System.currentTimeMillis())
+                        dialogContent=VoiceResultContent(title, rows=rows, footnote="منبع: TGJU؛ زمان تلاش برای دریافت: $fetchedAt. نرخ ناموجود حدس زده نمی‌شود؛ زمان آخرین معامله بازار ممکن است متفاوت باشد.")
+                        val phrase=Digits.normalizeForMatch(commandText)
+                        val (selectedCode,selectedLabel,selectedUnit)=when {
+                            "24" in phrase || "بیست و چهار" in phrase -> Triple("GOLD24","طلای ۲۴ عیار","گرم")
+                            "ابشده" in phrase || "اب شده" in phrase -> Triple("MELTED","آبشده نقدی","مثقال")
+                            "مثقال" in phrase -> Triple("MESGHAL","مثقال طلا","مثقال")
+                            else -> Triple("GOLD18","طلای ۱۸ عیار","گرم")
+                        }
+                        rates[selectedCode]?.let { "قیمت هر $selectedUnit $selectedLabel از TGJU: ${Money.format(it,settings.moneyUnit)}." }
+                            ?: "نرخ $selectedLabel دریافت نشد؛ اتصال اینترنت یا منبع نرخ را بررسی کنید."
+                    }
+                    VoiceQuery.VehicleFines -> {
+                        val dao=viewModel.repo.db.civicDao()
+                        when(val fine=VoiceFineQuery.summarize(commandText,dao.allVehiclesOnce(),dao.allMessagesOnce())) {
+                            VoiceFineResult.NoVehicle -> "وسیله نقلیه مطابق فرمان پیدا نشد؛ ابتدا خودرو را ثبت یا نام آن را مشخص کنید."
+                            is VoiceFineResult.Ambiguous -> "چند خودرو پیدا شد؛ لطفاً نام یا پلاک را دقیق‌تر بگویید: " + fine.vehicles.joinToString("، "){it.title+" ("+it.plate+")"}
+                            is VoiceFineResult.Summary -> if(fine.messageCount==0) "برای ${fine.vehicle.title} پیامک جریمه ثبت‌شده‌ای پیدا نشد؛ این استعلام رسمی خلافی نیست."
+                            else {
+                                val amountText=when {
+                                    fine.knownAmountRial==null -> "جمع مبالغ قابل محاسبه نیست."
+                                    fine.missingAmounts==fine.messageCount -> "مبلغ هیچ‌یک از پیامک‌ها قابل‌خواندن نیست."
+                                    else -> "جمع مبالغ قابل‌خواندن: ${Money.format(fine.knownAmountRial,settings.moneyUnit)}."
+                                }
+                                "برای ${fine.vehicle.title}، ${Digits.toPersian(fine.messageCount.toString())} پیامک جریمه ثبت شده است. $amountText" +
+                                    (if(fine.missingAmounts>0) " مبلغ ${Digits.toPersian(fine.missingAmounts.toString())} پیامک نامشخص است." else "") +
+                                    " این مجموع پیامک‌هاست، نه استعلام رسمی خلافی یا مبلغ پرداخت‌نشده."
+                            }
+                        }
+                    }
+                    VoiceQuery.AccountBalance, VoiceQuery.AccountMonthly -> {
+                        val message = if(!settings.amountsVisible) "نمایش مبالغ خاموش است؛ ابتدا نمایش مبالغ را روشن کنید."
+                        else when(val match=VoiceAccountQuery.resolve(commandText, activeAccounts)) {
+                            VoiceAccountMatch.NotFound -> "حساب مطابق فرمان پیدا نشد؛ نام حساب را دقیق‌تر بگویید."
+                            is VoiceAccountMatch.Ambiguous -> "چند حساب پیدا شد؛ نام دقیق‌تر را بگویید: " + match.accounts.joinToString("، "){it.title}
+                            is VoiceAccountMatch.Selected -> {
+                                val account=match.account
+                                if(query==VoiceQuery.AccountBalance) {
+                                    val estimate=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,transactions)
+                                    val value=estimate.rial?.let{Money.format(it,settings.moneyUnit)}?:"نامشخص"
+                                    val detail=estimate.sourceLabel()
+                                    dialogContent=VoiceResultContent(title, message=account.title, rows=listOf(VoiceResultRow("مانده برآوردی",value,detail,true)),
+                                        footnote="مانده برآوردی برنامه است، نه استعلام آنلاین بانک.")
+                                    if(estimate.rial==null) "مبنای محاسبه مانده ${account.title} ثبت نشده است."
+                                    else "مانده برآوردی ${account.title}: $value؛ $detail."
+                                } else {
+                                    val (from,to)=viewModel.repo.currentPersianMonthRange()
+                                    val totals=VoiceAccountQuery.monthly(transactions,account.id,from,to)
+                                    val today=PersianDate.today()
+                                    val month="${today.monthName()} ${Digits.toPersian(today.year.toString())}"
+                                    val income=Money.format(totals.incomeRial,settings.moneyUnit)
+                                    val expense=Money.format(totals.expenseRial,settings.moneyUnit)
+                                    dialogContent=VoiceResultContent(title,message="${account.title} • $month",
+                                        rows=listOf(VoiceResultRow("درآمد قطعی",income),VoiceResultRow("هزینه قطعی",expense)),
+                                        footnote="فقط تراکنش‌های قطعی درآمد و هزینه؛ انتقال بین حساب‌ها، موارد خنثی و پیش‌نویس‌ها حساب نشده‌اند." +
+                                            (if(totals.pendingCount>0) " ${Digits.toPersian(totals.pendingCount.toString())} تراکنش در انتظار بررسی است." else ""))
+                                    "در ${month}، درآمد قطعی ${account.title} $income و هزینه قطعی $expense بوده است. انتقال‌ها و پیش‌نویس‌ها محاسبه نشده‌اند."
+                                }
+                            }
+                        }
+                        if(dialogContent==null) dialogContent=VoiceResultContent(title,message=message)
+                        message
+                    }
+                    VoiceQuery.Help -> ""
+                }
+            } catch (e:CancellationException) { throw e }
+              catch (_:Exception) { "دریافت پاسخ انجام نشد؛ دوباره تلاش کنید." }
+            if(usesDialog) resultDialog=dialogContent?:VoiceResultContent(title,message=result)
+            else voiceAnswer=result
+            queryLoading=false
+            if(spoken) answerSpeaker.speak(result)
+        }
+        return true
+    }
+
+    fun analyze(spoken:Boolean=false) {
         // نتیجه بلافاصله دیده شود، نه اینکه پشت صفحه‌کلید بماند
         keyboard?.hide()
         focusManager.clearFocus(force = true)
-        SettingsCommandParser.parse(input)?.let { handleSettingsCommand(it);return }
+        if(handleVoiceQuery(spoken)) return
+        SettingsCommandParser.parse(input)?.let { handleSettingsCommand(it,spoken);return }
         AppCommandRouter.obligationAction(input)?.let { action ->
             val obligation = TransactionParser.parse(
                 text=input,
@@ -220,9 +328,11 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         saved = false
     }
 
-    fun analyzeWithAi() {
+    fun analyzeWithAi(spoken:Boolean=false) {
         keyboard?.hide(); focusManager.clearFocus(force = true)
-        SettingsCommandParser.parse(input)?.let { handleSettingsCommand(it);return }
+        if(handleVoiceQuery(spoken)) return
+        SettingsCommandParser.parse(input)?.let { handleSettingsCommand(it,spoken);return }
+        AppCommandRouter.route(input)?.let { route -> nav.navigate(route);return }
         aiLoading = true; aiError = null; mutationError=null; saved = false; parsed=null
         scope.launch {
             ExperimentalPersianAi.interpretCommand(context, input, categories.filterNot { it.archived }.map { it.name })
@@ -327,9 +437,9 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             // متن حاصل از گفتار مستقیماً برای تبدیل به فرمان ساختاریافته فرستاده می‌شود.
             // در حالت خاموش، همان موتور محلی و آفلاین اجرا می‌شود.
             if (settings.experimentalAiEnabled && ExperimentalPersianAi.hasToken(context)) {
-                analyzeWithAi()
+                analyzeWithAi(spoken=true)
             } else {
-                analyze()
+                analyze(spoken=true)
             }
         }
     }
@@ -369,19 +479,13 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     value=input,
                     onValueChange={input=it;saved=false},
                     placeholder={Text("مثلاً: ۱۰ گرم طلا به قیمت ۵۰ میلیون خریدم")},
-                    trailingIcon={
-                        Box(Modifier.padding(end=4.dp).size(44.dp).clip(CircleShape)
-                            .background(if(voiceAvailable)skin.accent.copy(alpha=.15f)else skin.onBackdrop.copy(alpha=.08f))
-                            .clickable{if(voiceAvailable)startVoice()else voiceError="موتور تبدیل گفتار به متن روی این گوشی در دسترس نیست؛ لطفاً تایپ کنید."},contentAlignment=Alignment.Center){
-                            Icon(Icons.Filled.Mic,"گفتن با صدا",tint=if(voiceAvailable)skin.accent else skin.onBackdrop.copy(alpha=.4f))
-                        }
-                    },
                     modifier=Modifier.fillMaxWidth(),minLines=3
                 )
+                PulsingVoiceButton(enabled=true) { startVoice() }
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if(voiceAvailable)skin.incomeColor else skin.expenseColor))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(skin.incomeColor))
                     Spacer(Modifier.width(6.dp))
-                    Text(if(voiceAvailable)"برای گفتن فرمان، میکروفون را لمس کنید" else "ورودی صوتی در دسترس نیست؛ فرمان را تایپ کنید",style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.62f))
+                    Text("برای گفتن فرمان، میکروفون را لمس کنید",style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.62f))
                 }
                 voiceError?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=skin.expenseColor)}
             }
@@ -411,19 +515,14 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             OutlinedButton({analyze()},enabled=input.isNotBlank(),modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Text("تشخیص محلی ( آفلاین )") }
             OutlinedButton({nav.navigate("smsPaste")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Text("تحلیل پیامک بانکی") }
         }
+        OutlinedButton({showVoiceGuide=true},modifier=Modifier.fillMaxWidth()) { Text("راهنمای دستورات صوتی") }
+        if(queryLoading) Text("در حال دریافت پاسخ…",style=MaterialTheme.typography.bodyMedium,color=skin.accent)
+        voiceAnswer?.let{Text(it,color=skin.onBackdrop,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Medium)}
+        speechNotice?.let{Text(it,color=skin.onBackdrop,style=MaterialTheme.typography.bodySmall)}
         aiError?.let{Text(it,color=skin.expenseColor,style=MaterialTheme.typography.bodySmall)}
         mutationError?.let{Text(it,color=skin.expenseColor,style=MaterialTheme.typography.bodySmall)}
         settingsResult?.let{Text(it,color=skin.incomeColor,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Bold)}
 
-        SkinCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                Text("فرمان‌های تنظیمات",fontWeight=FontWeight.Bold,color=skin.onBackdrop)
-                Text("• تم روشن، تیره یا خودکار؛ انتخاب تم ساکورا، بنفش، نیلوفر، اقیانوس، طلایی و مینیمال",style=MaterialTheme.typography.bodySmall,color=skin.onBackdrop.copy(.72f))
-                Text("• «تم را عوض کن» برای انتخاب تصادفی یک تم متفاوت",style=MaterialTheme.typography.bodySmall,color=skin.onBackdrop.copy(.72f))
-                Text("• تغییر واحد پول به ریال یا تومان و بزرگ/کوچک/استاندارد کردن فونت",style=MaterialTheme.typography.bodySmall,color=skin.onBackdrop.copy(.72f))
-                Text("• گرفتن بکاپ، مدیریت دسته‌بندی‌ها یا ساخت دسته جدید با نام",style=MaterialTheme.typography.bodySmall,color=skin.onBackdrop.copy(.72f))
-            }
-        }
 
         if(input.isBlank()&&parsed==null) {
             Text("برای شروع، یکی از نمونه‌ها را انتخاب کنید",style=MaterialTheme.typography.labelMedium,color=skin.onBackdrop.copy(alpha=.68f))
@@ -473,7 +572,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             }
             if (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER && p.categoryId == null) {
                 Text("این تراکنش مربوط به کدام دسته‌بندی است؟",style=MaterialTheme.typography.titleSmall,color=skin.accent)
-                ComboBox("دسته‌بندی",categories.filterNot{it.archived},null,{category->parsed=p.copy(categoryId=category.id,categoryName=category.name,warnings=p.warnings.filterNot{it.contains("دسته")})},labelOf={it.name})
+                ComboBox("دسته‌بندی",ir.kharjyar.app.core.category.categoriesByUsage(categories.filterNot{it.archived},transactions),null,{category->parsed=p.copy(categoryId=category.id,categoryName=category.name,warnings=p.warnings.filterNot{it.contains("دسته")})},labelOf={it.name})
             }
             if (!p.dateExplicit) {
                 Text("تراکنش در چه تاریخی انجام شد؟",style=MaterialTheme.typography.titleSmall,color=skin.accent)
@@ -516,10 +615,10 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                 mutationTarget=null;mutationAction=null
                 if(deleting) scope.launch {
                     when(target.type){
-                        "transaction"->viewModel.repo.txDao.delete(target.id)
+                        "transaction"->viewModel.repo.trashTransactions(listOf(target.id))
                         "asset"->{viewModel.repo.db.assetDao().deleteTrades(target.id);viewModel.repo.db.assetDao().delete(target.id)}
-                        "debt"->{viewModel.repo.db.debtDao().deletePaymentsOf(target.id);viewModel.debts.value.firstOrNull{it.id==target.id}?.let{viewModel.repo.db.debtDao().deleteDebt(it)}}
-                        "loan"->{viewModel.repo.db.loanDao().deleteInstallments(target.id);viewModel.repo.db.loanDao().deleteLoan(target.id)}
+                        "debt"->{viewModel.repo.db.debtDao().trashDebt(target.id,System.currentTimeMillis());ir.kharjyar.app.notify.Notifier.cancelDebtReminder(context,target.id)}
+                        "loan"->{viewModel.repo.db.loanDao().trash(target.id,System.currentTimeMillis());viewModel.repo.db.loanDao().allInstallmentsOnce().filter{it.loanId==target.id}.forEach{ir.kharjyar.app.notify.Notifier.cancelInstallmentReminder(context,it.id)}}
                     }
                     saved=true;input=""
                 } else {
@@ -535,10 +634,29 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         )
     }
 
+    if(showVoiceGuide) AlertDialog(
+        onDismissRequest={showVoiceGuide=false},title={Text("راهنمای دستورات صوتی")},
+        text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text("نمونه‌ها را بگویید یا بنویسید:",fontWeight=FontWeight.Bold)
+            Text("• «قیمت طلا امروز چنده؟» — دریافت نرخ ۱۸ و ۲۴ عیار، مثقال و آبشده از منبع آنلاین")
+            Text("• «مانده حساب بانک ملی چقدره؟» یا «هزینه و درآمد این ماه حساب ملی چقدره؟»")
+            Text("• «جریمه پارس تیوفایو پلاک ۵۶ سین ۶۷۳ ایران ۷۳ چقدره؟» — جمع پیامک‌های ثبت‌شده، نه خلافی رسمی")
+            Text("• «قالب برنامه را اقیانوس کن»، «قالب را عوض کن»، «تیره» یا «روشن»")
+            Text("• «اعداد را پنهان کن» یا «اعداد را نشان بده» — نمایش مبالغ خانه و ویجت")
+            Text("• «گزارش‌ها را باز کن»، «برو حساب‌ها»، «چک‌ها را نشان بده»، «تقویم مالی را باز کن»")
+            Text("• صفحات: تراکنش‌ها، دسته‌بندی، بدهی، وام، چک، دارایی، خودرو، یادداشت، یادآوری، پیامک‌ها، خدمات شهروندی، بازار، پشتیبان، تنظیمات، ویجت و جست‌وجو")
+            Text("• «امروز ۲۵۰ هزار تومان خوراک خریدم» یا «یک چک دریافت کردم» — بازکردن پیش‌نویس و تکمیل اطلاعات")
+            Text("• «دسته‌بندی تفریح را اضافه کن»، «واحد پول را تومان کن» یا «فونت را بزرگ کن»")
+            Text("فرمان‌های حذف و تغییر اطلاعات مالی همچنان به بررسی یا تأیید نیاز دارند. تشخیص همه عبارت‌ها و عملیات برنامه تضمین نمی‌شود.",style=MaterialTheme.typography.bodySmall)
+        }},
+        confirmButton={TextButton({showVoiceGuide=false}){Text("بستن")}}
+    )
+
     settingsCommand?.let { command ->
         val description=when(command){
             is SettingsCommand.Brightness->"حالت نمایش برنامه به ${when(command.mode){ir.kharjyar.app.data.prefs.ThemeMode.DARK->"تیره";ir.kharjyar.app.data.prefs.ThemeMode.LIGHT->"روشن";else->"خودکار مطابق سیستم"}} تغییر کند؟"
-            is SettingsCommand.Theme->if(command.random)"یک تم متفاوت به‌صورت تصادفی انتخاب و اعمال شود؟" else "تم انتخاب‌شده روی کل برنامه اعمال شود؟"
+            is SettingsCommand.Theme->if(command.random)"یک قالب متفاوت به‌صورت تصادفی انتخاب و اعمال شود؟" else "قالب انتخاب‌شده روی برنامه اعمال شود؟"
+            is SettingsCommand.AmountsVisibility->if(command.visible) "نمایش مبالغ خانه و ویجت فعال شود؟" else "مبالغ خانه و ویجت پنهان شوند؟"
             is SettingsCommand.Currency->"واحد نمایش مبلغ‌ها به ${if(command.unit==ir.kharjyar.app.core.money.MoneyUnit.TOMAN)"تومان" else "ریال"} تغییر کند؟"
             is SettingsCommand.Font->"اندازه فونت برنامه ${if(command.exact==100)"به حالت استاندارد برگردد" else if(command.delta>0)"بزرگ‌تر شود" else "کوچک‌تر شود"}؟"
             is SettingsCommand.RenameCategory->"نام دسته‌بندی «${command.oldName}» به «${command.newName}» تغییر کند؟"
@@ -551,7 +669,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             scope.launch {
                 when(command){
                     is SettingsCommand.Brightness->viewModel.settingsRepo.setThemeMode(command.mode)
-                    is SettingsCommand.Theme->{val selected=command.palette?:Palette.entries.filter{it!=settings.palette}.random();viewModel.settingsRepo.setPalette(selected)}
+                    is SettingsCommand.Theme->{val selected=command.palette?:differentPalette(settings.palette);viewModel.settingsRepo.setPalette(selected)}
+                    is SettingsCommand.AmountsVisibility->{if(!viewModel.settingsRepo.setAmountsVisible(command.visible)) settingsResult="تنظیم مبالغ ذخیره شد، اما بروزرسانی ویجت ناموفق بود؛ نمایش ویجت را بررسی کنید."}
                     is SettingsCommand.Currency->viewModel.settingsRepo.setMoneyUnit(command.unit)
                     is SettingsCommand.Font->viewModel.settingsRepo.setAppFontScale(command.exact?:settings.appFontScale.plus(command.delta))
                     is SettingsCommand.RenameCategory->{

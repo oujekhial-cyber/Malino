@@ -47,6 +47,7 @@ class SmsProcessWorker(
                     Notifier.notifyDuplicateTransaction(applicationContext,outcome.smsId,outcome.existingTxId,outcome.description)
                     Result.success()
                 }
+                Repository.ProcessOutcome.OtpIgnored -> Result.success()
                 Repository.ProcessOutcome.AlreadyProcessed -> Result.success()
                 Repository.ProcessOutcome.NotFound -> Result.failure()
             }

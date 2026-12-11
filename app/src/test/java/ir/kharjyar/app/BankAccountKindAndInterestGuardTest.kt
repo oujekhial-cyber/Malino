@@ -25,7 +25,7 @@ class BankAccountKindAndInterestGuardTest {
  }
  @Test fun repositoryMarksInterestAsIncomeAndInvestmentCategory(){
   val source=File("src/main/java/ir/kharjyar/app/data/Repository.kt").readText()
-  assertTrue(source.contains("nature = if(interestDeposit) TxNature.INCOME"))
+  assertTrue(source.contains("interestDeposit =") && source.contains("ordinaryNature(direction)"))
   assertTrue(source.contains("سود و سرمایه‌گذاری"))
   assertTrue(source.contains("سود واریزشده سپرده"))
  }
@@ -34,7 +34,7 @@ class BankAccountKindAndInterestGuardTest {
   val db=File("src/main/java/ir/kharjyar/app/data/db/KharjYarDatabase.kt").readText()
   val ui=File("src/main/java/ir/kharjyar/app/ui/screens/AccountEditScreen.kt").readText()
   assertTrue(entity.contains("bankAccountKind")&&entity.contains("interestDestinationAccountId"))
-  assertTrue(db.contains("MIGRATION_15_16")&&db.contains("version = 24"))
+  assertTrue(db.contains("MIGRATION_15_16")&&db.contains("version = 32"))
   assertTrue(ui.contains("قرض‌الحسنه")&&ui.contains("کوتاه‌مدت عادی")&&ui.contains("واریز سود به"))
  }
 }

@@ -1,5 +1,6 @@
 package ir.kharjyar.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import ir.kharjyar.app.R
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -70,6 +74,7 @@ fun WidgetPreview(
     showTitle: Boolean = true,
     showClock: Boolean = true,
     showDates: Boolean = true,
+    weatherIconSize: Int = 24,
     clockSize: Int = 30,
     valueSize: Int = 12,
     labelSize: Int = 10,
@@ -87,7 +92,7 @@ fun WidgetPreview(
     val skin = LocalAppSkin.current
     val today = PersianDate.today()
     val jalali = "${today.dayOfWeekName()} ${Digits.toPersian(today.day.toString())} ${today.monthName()}"
-    val opts = PreviewOptions(showTitle, showClock, showDates, clockSize, valueSize, labelSize)
+    val opts = PreviewOptions(showTitle, showClock, showDates, clockSize, valueSize, labelSize, weatherIconSize)
 
     Box(
         modifier = modifier
@@ -134,7 +139,8 @@ private data class PreviewOptions(
     val showDates: Boolean,
     val clockSize: Int,
     val valueSize: Int,
-    val labelSize: Int
+    val labelSize: Int,
+    val weatherIconSize: Int
 )
 
 /** دوبخشی و مینیمال: مقادیر راست، ساعت چپ. */
@@ -300,6 +306,7 @@ private fun ClockBlock(jalali: String, opts: PreviewOptions, big: Boolean) {
                 fontSize = 9.sp,
                 color = skin.onBackdrop.copy(alpha = 0.7f)
             )
+            Image(painterResource(R.drawable.weather_sun), contentDescription = null, modifier = Modifier.padding(top = 2.dp).size(opts.weatherIconSize.coerceIn(12, 48).dp))
         }
     }
 }
@@ -361,10 +368,11 @@ fun LabeledSlider(
     range: IntRange,
     onValueChange: (Int) -> Unit,
     valueSuffix: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val skin = LocalAppSkin.current
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = if (compact) 0.dp else 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -385,7 +393,8 @@ fun LabeledSlider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
-            modifier = Modifier.fillMaxWidth().height(28.dp),
+            modifier = Modifier.fillMaxWidth().height(if (compact) 22.dp else 28.dp)
+                .graphicsLayer { if (compact) scaleY = .55f },
             colors = SliderDefaults.colors(
                 thumbColor = skin.accent,
                 activeTrackColor = skin.accent,

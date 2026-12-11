@@ -77,7 +77,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -98,12 +97,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
@@ -115,6 +116,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
@@ -130,6 +135,9 @@ import ir.kharjyar.app.core.date.PersianDate
 import ir.kharjyar.app.core.money.Money
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.data.db.TxStatus
+import ir.kharjyar.app.data.db.TransactionEntity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.DirectionBadge
 import ir.kharjyar.app.ui.components.EmptyState
@@ -225,13 +233,28 @@ internal fun marketChangeLabel(change:Double?):String?=when{change==null->null;c
  }}
 }
 
+// A non-null wrapper distinguishes the all-accounts card from the default-account scope.
+private data class RecentAccountScope(val accountId: Long?)
+
+internal fun nextDashboardRecentFilter(current: Int, currentAccountId: Long?, pressed: Int, pressedAccountId: Long?): Int =
+    if (currentAccountId == pressedAccountId && current == pressed) 0 else pressed
+
+/** The DAO supplies newest-first, non-deleted rows; scope and direction must be applied before the limit. */
+internal fun dashboardRecentRows(transactions: List<TransactionEntity>, accountId: Long?, filter: Int): List<TransactionEntity> {
+    val accountRecent = if (accountId == null) transactions else transactions.filter { it.accountId == accountId }
+    return when (filter) {
+        1 -> accountRecent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.DEPOSIT }
+        2 -> accountRecent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.WITHDRAW }
+        else -> accountRecent
+    }.take(8)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     val settings by viewModel.settings.collectAsState()
     val summary by viewModel.monthSummary.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
-    val recent by viewModel.scopedRecent.collectAsState()
     val reviewCount by viewModel.reviewCount.collectAsState()
     val allTx by viewModel.allTransactions.collectAsState()
     val bankBalances by viewModel.bankBalances.collectAsState()
@@ -244,48 +267,103 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val backupPrefs = remember(context) { context.getSharedPreferences("backup_reminder", android.content.Context.MODE_PRIVATE) }
+    var showBackupReminder by remember {
+        val now = System.currentTimeMillis()
+        val firstSeen = backupPrefs.getLong("first_seen", 0L).takeIf { it > 0 } ?: now.also {
+            backupPrefs.edit().putLong("first_seen", it).apply()
+        }
+        val lastBackup = backupPrefs.getLong("last_backup", 0L).takeIf { it > 0 } ?: firstSeen
+        val postponedUntil = backupPrefs.getLong("postponed_until", 0L)
+        mutableStateOf(now - lastBackup >= 30L * 24 * 60 * 60 * 1000 && now >= postponedUntil)
+    }
     var pendingBalanceAccount by remember { mutableStateOf<ir.kharjyar.app.data.db.AccountEntity?>(null) }
     var greenBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }
+    var refreshingBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }
     fun timedMessage(message:String){
         scope.launch { snackbar.currentSnackbarData?.dismiss();launch{snackbar.showSnackbar(message,duration=SnackbarDuration.Indefinite)};kotlinx.coroutines.delay(4_000);snackbar.currentSnackbarData?.dismiss() }
     }
     fun refreshBankBalance(account:ir.kharjyar.app.data.db.AccountEntity){
         scope.launch {
-            val sms=ir.kharjyar.app.core.sms.BankBalanceRefreshService.latest(context,account,accounts.filter{!it.archived&&ir.kharjyar.app.core.sms.BankSenderResolver.sameBank(account.bankName,it.bankName)},viewModel.repo.accountDao.allSenders())
-            if(sms==null){timedMessage("پیام بانکی منطبق با شماره این حساب پیدا نشد");return@launch}
-            viewModel.repo.db.bankBalanceSnapshotDao().upsert(ir.kharjyar.app.data.db.BankBalanceSnapshotEntity(account.id,sms.balanceRial,sms.occurredAt,sms.smsId))
-            val estimated=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,viewModel.repo.txDao.allOnce()).rial
-            if(estimated!=null&&estimated==sms.balanceRial){
-                greenBalanceAccounts=greenBalanceAccounts+account.id;timedMessage("موجودی بروز شد")
-                launch{kotlinx.coroutines.delay(30_000);greenBalanceAccounts=greenBalanceAccounts-account.id}
-            }else timedMessage("موجودی مغایرت دارد")
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            try {
+                val sms=ir.kharjyar.app.core.sms.BankBalanceRefreshService.latest(context,account,accounts.filter{!it.archived&&ir.kharjyar.app.core.sms.BankSenderResolver.sameBank(account.bankName,it.bankName)},viewModel.repo.accountDao.allSenders())
+                if(sms==null){timedMessage("پیام بانکی منطبق با شماره این حساب پیدا نشد");return@launch}
+                viewModel.repo.db.bankBalanceSnapshotDao().upsert(ir.kharjyar.app.data.db.BankBalanceSnapshotEntity(account.id,sms.balanceRial,sms.occurredAt,sms.smsId))
+                val estimated=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,viewModel.repo.txDao.allOnce()).rial
+                if(estimated!=null&&estimated==sms.balanceRial){
+                    greenBalanceAccounts=greenBalanceAccounts+account.id;timedMessage("موجودی بروز شد")
+                    launch{kotlinx.coroutines.delay(30_000);greenBalanceAccounts=greenBalanceAccounts-account.id}
+                }else timedMessage("موجودی مغایرت دارد")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                timedMessage("خواندن موجودی پیامکی انجام نشد؛ دوباره تلاش کنید")
+            } finally {
+                try {
+                    // حتی اسکن سریع نیز فرصتی برای دیده شدن بازخورد کلیک دارد.
+                    delay((700L - (android.os.SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L))
+                } finally {
+                    refreshingBalanceAccounts=refreshingBalanceAccounts-account.id
+                }
+            }
         }
     }
-    val smsPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->pendingBalanceAccount?.let{if(granted)refreshBankBalance(it)else timedMessage("برای بروزرسانی موجودی، دسترسی پیامک لازم است")};pendingBalanceAccount=null}
+    val smsPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        pendingBalanceAccount?.let { account ->
+            if(granted) refreshBankBalance(account)
+            else { refreshingBalanceAccounts=refreshingBalanceAccounts-account.id;timedMessage("برای بروزرسانی موجودی، دسترسی پیامک لازم است") }
+        }
+        pendingBalanceAccount=null
+    }
     fun requestBalanceRefresh(account:ir.kharjyar.app.data.db.AccountEntity){
+        if(account.id in refreshingBalanceAccounts || pendingBalanceAccount != null) return
+        refreshingBalanceAccounts=refreshingBalanceAccounts+account.id
         if(ContextCompat.checkSelfPermission(context,Manifest.permission.READ_SMS)==PackageManager.PERMISSION_GRANTED)refreshBankBalance(account)
         else{pendingBalanceAccount=account;smsPermission.launch(Manifest.permission.READ_SMS)}
     }
     // فیلتر فهرست «تراکنش‌های اخیر» با زدن چیپ واریز/برداشت روی کارت‌ها
     // ۰ = همه، ۱ = فقط واریزها، ۲ = فقط برداشت‌ها
     var recentFilter by remember { mutableStateOf(0) }
+    var recentAccountScope by remember { mutableStateOf<RecentAccountScope?>(null) }
+    val recentAccountId = recentAccountScope?.let { it.accountId } ?: if (recentAccountScope == null) defaultAccount?.id else null
+    LaunchedEffect(defaultAccount?.id) { recentAccountScope = null; recentFilter = 0 }
+    LaunchedEffect(accounts, recentAccountScope) {
+        val accountId = recentAccountScope?.accountId
+        if (accountId != null && accounts.none { it.id == accountId && !it.archived }) {
+            recentAccountScope = null
+            recentFilter = 0
+        }
+    }
+    fun toggleRecentFilter(accountId: Long?, filter: Int) {
+        // Read state at click time so rapid repeated taps also toggle correctly.
+        val activeAccountId = if (recentAccountScope == null) defaultAccount?.id else recentAccountScope?.accountId
+        recentFilter = nextDashboardRecentFilter(recentFilter, activeAccountId, filter, accountId)
+        recentAccountScope = RecentAccountScope(accountId)
+    }
+    val shownRecent = remember(allTx, recentAccountId, recentFilter) {
+        dashboardRecentRows(allTx, recentAccountId, recentFilter)
+    }
     var pendingDelete by remember { mutableStateOf<ir.kharjyar.app.data.db.TransactionEntity?>(null) }
 
     /** حذف تراکنش از فهرست «اخیر» با امکان بازگرداندن. */
-    fun deleteWithUndo(tx: ir.kharjyar.app.data.db.TransactionEntity) {
+    fun deleteWithUndo(items: List<ir.kharjyar.app.data.db.TransactionEntity>) {
         scope.launch {
-            viewModel.repo.txDao.delete(tx.id)
+            viewModel.repo.trashTransactions(items.map { it.id })
             val res = snackbar.showSnackbar(
                 message = "تراکنش به سطل زباله منتقل شد",
                 actionLabel = "بازگرداندن",
                 duration = SnackbarDuration.Short
             )
-            if (res == SnackbarResult.ActionPerformed) viewModel.repo.txDao.restore(listOf(tx))
+            if (res == SnackbarResult.ActionPerformed) viewModel.repo.restoreTransactions(items.map { it.id })
         }
     }
 
     pendingDelete?.let { tx ->
-        AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("حذف تراکنش") }, text = { Text("آیا از حذف این تراکنش مطمئن هستید؟") }, confirmButton = { TextButton({ pendingDelete = null; deleteWithUndo(tx) }) { Text("حذف", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ pendingDelete = null }) { Text("انصراف") } })
+        TransferDeletionDialog(selected = listOf(tx), all = allTx, onDismiss = { pendingDelete = null }) { items ->
+            pendingDelete = null
+            deleteWithUndo(items)
+        }
     }
 
     Scaffold(
@@ -320,11 +398,26 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (showBackupReminder) item {
+                SkinCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("یادآوری بکاپ", style = MaterialTheme.typography.titleSmall, color = skin.onBackdrop)
+                        Text("مدتی از آخرین بکاپ گذشته است. فایل رمزدار را خارج از این گوشی نگه دارید.", style = MaterialTheme.typography.bodySmall, color = skin.onBackdrop)
+                        Row {
+                            TextButton(onClick = { showBackupReminder = false; nav.navigate("backup") }) { Text("بکاپ و راهنما") }
+                            TextButton(onClick = {
+                                backupPrefs.edit().putLong("postponed_until", System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000).apply()
+                                showBackupReminder = false
+                            }) { Text("هفته بعد") }
+                        }
+                    }
+                }
+            }
             // ---------- کیف پول: خلاصه ماه و کارت‌های بانکی در یک نوار ----------
             // قبلاً «کارت خلاصه» و «ردیف حساب‌ها» دو بخش جدا و زیر هم بودند و صفحه
             // را شلوغ می‌کردند. حالا یک نوار افقی است: صفحه نخست خلاصه همه حساب‌ها،
             // و بعد از آن هر حساب یک کارت با خلاصه واریز/برداشت خودش.
-            item {
+            if (settings.showHomeSummaryCard || accounts.any { !it.archived }) item {
                 val order=settings.dashboardAccountOrder
                 val active = accounts.filter { !it.archived }.sortedBy { a -> order.indexOf(a.id).let { if(it<0) Int.MAX_VALUE else it } }
                 // با تغییر خودکار عنوان ماه در نیمه‌شب، بازه کارت‌های حساب نیز نوسازی می‌شود.
@@ -375,10 +468,18 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                 // بعد از پایان هر fling/drag معمولی، ردیف دقیقاً روی نزدیک‌ترین کارت می‌ایستد؛
                 // بنابراین در حالت سکون هیچ‌گاه دو کارت نصفه قاب اصلی را اشغال نمی‌کنند.
                 LaunchedEffect(rowState,accountSnapStepPx){
-                    snapshotFlow{rowState.isScrollInProgress}.distinctUntilChanged().drop(1).collect{scrolling->
-                        if(!scrolling&&draggingId==null&&accountSnapStepPx>0f){
-                            val nearest=(kotlin.math.round(rowState.value/accountSnapStepPx)*accountSnapStepPx).toInt().coerceIn(0,rowState.maxValue)
-                            if(kotlin.math.abs(rowState.value-nearest)>1)rowState.animateScrollTo(nearest,animationSpec=tween(420))
+                    coroutineScope {
+                        var snapJob: Job? = null
+                        snapshotFlow { rowState.isScrollInProgress to draggingId }.distinctUntilChanged().collect { (scrolling, dragging) ->
+                            if (dragging != null) snapJob?.cancel()
+                            if (!scrolling && dragging == null && accountSnapStepPx > 0f) {
+                                val nearest=(kotlin.math.round(rowState.value/accountSnapStepPx)*accountSnapStepPx).toInt().coerceIn(0,rowState.maxValue)
+                                if(kotlin.math.abs(rowState.value-nearest)>1) {
+                                    // A new gesture may cancel this animation; it must not cancel the observer.
+                                    snapJob?.cancel()
+                                    snapJob=launch { rowState.animateScrollTo(nearest,animationSpec=tween(420)) }
+                                }
+                            }
                         }
                     }
                 }
@@ -393,14 +494,18 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // ----- صفحه نخست: خلاصه همه حساب‌ها -----
+                        if (settings.showHomeSummaryCard) {
                             val total = rangeSummary(null)
                             val totalRial = active.sumOf { acc -> AccountBalance.estimate(acc, allTx).rial ?: 0L }
                             HeroCard(
                                 modifier = Modifier
                                     .width(pageWidth)
                                     .height(compactAccountCardHeight)
-                                    .clickable { scope.launch { viewModel.settingsRepo.setDefaultAccount(null) } },
-                                neon = settings.cardShine
+                                    .clickable {
+                                        recentAccountScope = null; recentFilter = 0
+                                        scope.launch { viewModel.settingsRepo.setDefaultAccount(null) }
+                                    },
+                                neon = true
                             ) {
                                 // بدنه کارت اصلی دقیقاً تمام ابعاد همان قاب ۲۳۰dp کارت‌های حساب را
                                 // پر می‌کند؛ HeroCard در حالت wrap-content در بعضی تم‌ها کوتاه‌تر دیده می‌شد.
@@ -526,12 +631,13 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     // دقیقاً مانند کارت‌های حساب، دو نوار هم‌اندازه به پایین کارت می‌چسبند.
                                     Spacer(Modifier.weight(1f))
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        CompactAccountFlow("واریز",if(amountVisible)Money.format(total.incomeRial,settings.moneyUnit)else "••••",skin.incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f))
-                                        CompactAccountFlow("برداشت",if(amountVisible)Money.format(total.expenseRial,settings.moneyUnit)else "••••",skin.expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f))
+                                        CompactAccountFlow("واریز",if(amountVisible)Money.format(total.incomeRial,settings.moneyUnit)else "••••",skin.incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f),selected=recentAccountId==null&&recentFilter==1,onClick={toggleRecentFilter(null,1)})
+                                        CompactAccountFlow("برداشت",if(amountVisible)Money.format(total.expenseRial,settings.moneyUnit)else "••••",skin.expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f),selected=recentAccountId==null&&recentFilter==2,onClick={toggleRecentFilter(null,2)})
                                     }
                                 }
                             }
 
+                        }
                         // ----- صفحه‌های بعدی: هر حساب یک کارت، با خلاصه خودش -----
                         active.forEachIndexed { idx, account ->
                             val isDragging = draggingId == account.id
@@ -554,6 +660,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                             )
                             val est = AccountBalance.estimate(account, allTx)
                             val accSum = rangeSummary(account.id)
+                            val isCash = account.accountType == ir.kharjyar.app.data.db.AccountType.CASH
                             val bankSnapshot = bankBalances.firstOrNull { it.accountId == account.id }
                             val hasDiscrepancy = est.rial != null && bankSnapshot != null && est.rial != bankSnapshot.balanceRial
                             // رنگ متن روی کارت، مثل خود BankCard از روشنایی رنگ حساب می‌آید
@@ -570,7 +677,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     est.rial != null -> Money.format(est.rial, settings.moneyUnit)
                                     else -> "—"
                                 },
-                                balanceHint = "مانده برآوردی",
+                                balanceHint = if (est.includedPendingCount > 0) "مانده برآوردی • در انتظار تکمیل" else if (isCash) "وجه نقد موجود" else "مانده برآوردی",
                                 selected = defaultAccount?.id == account.id,
                                 cardNumber = account.cardNumber,
                                 accountNumber = account.accountNumber,
@@ -578,7 +685,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                 expiry = account.cardExpiry,
                                 cvv2 = account.cardCvv2,
                                 showSecrets = amountVisible,
-                                balanceColor = when { account.id in greenBalanceAccounts -> Color(0xFF43E08D); hasDiscrepancy -> skin.expenseColor; else -> null },
+                                balanceColor = when { hasDiscrepancy -> skin.expenseColor; account.id in greenBalanceAccounts -> Color(0xFF43E08D); else -> null },
                                 showDetailsWhenSelected = false,
                                 modifier = Modifier
                                     .width(pageWidth)
@@ -653,6 +760,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     // انتخاب کارت = تغییر حساب پیش‌فرض داشبورد
                                     // و برداشتن فیلتر واریز/برداشت
                                     recentFilter = 0
+                                    recentAccountScope = null
                                     scope.launch {
                                         viewModel.settingsRepo.setDefaultAccount(
                                             if (defaultAccount?.id == account.id) null else account.id
@@ -678,55 +786,39 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     expenseColor = skin.expenseColor,
                                     appBalance = if(amountVisible&&est.rial!=null) Money.format(est.rial,settings.moneyUnit) else if(amountVisible) "نامشخص" else "••••••",
                                     smsBalance = bankSnapshot?.let{if(amountVisible)Money.format(it.balanceRial,settings.moneyUnit)else "••••••"},
-                                    discrepancy = bankSnapshot?.takeIf{hasDiscrepancy&&est.rial!=null}?.let{Money.format(kotlin.math.abs(est.rial!!-it.balanceRial),settings.moneyUnit)},
+                                    smsDate = bankSnapshot?.let { PersianDate.formatDateTime(it.messageAt) },
+                                    appBalanceKnown = est.rial != null,
+                                    discrepancy = bankSnapshot?.takeIf{hasDiscrepancy&&est.rial!=null}?.let{if (amountVisible) Money.format(kotlin.math.abs(est.rial!!-it.balanceRial),settings.moneyUnit) else "••••••"},
                                     hasDiscrepancy = hasDiscrepancy,
+                                    isCash = isCash,
+                                    refreshing = account.id in refreshingBalanceAccounts,
+                                    incomeSelected = recentAccountId == account.id && recentFilter == 1,
+                                    expenseSelected = recentAccountId == account.id && recentFilter == 2,
+                                    onIncome = { toggleRecentFilter(account.id, 1) },
+                                    onExpense = { toggleRecentFilter(account.id, 2) },
                                     onDiscrepancy = { nav.navigate("reviewImport?accountId=${account.id}") },
                                     onRefresh = { requestBalanceRefresh(account) }
                                 )
                             }
                         }
 
-                        // ----- آخرین صفحه: افزودن حساب -----
-                            SkinCard(
-                                modifier = Modifier
-                                    .width(if (active.isEmpty()) pageWidth else pageWidth * 0.55f)
-                                    .height(compactAccountCardHeight)
-                                    .clickable { nav.navigate("accountEdit/0") }
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(skin.accent.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Filled.Add, contentDescription = null, tint = skin.accent)
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(
-                                        if (active.isEmpty()) "هنوز حسابی معرفی نکرده‌اید — افزودن حساب" else "افزودن حساب",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = skin.onBackdrop
-                                    )
-                                }
-                            }
+
                     }
                 }
             }
 
             // ---------- میان‌بر «ثبت سریع» ----------
             item {
+                val sakuraLight = skin.id == ir.kharjyar.app.data.prefs.Palette.SAKURA && !skin.dark
+                val quickContent = if (sakuraLight) Color.White else skin.onBackdrop
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(30.dp))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(skin.accent.copy(alpha = 0.22f), skin.accent.copy(alpha = 0.06f))
+                                if (sakuraLight) listOf(skin.accent, skin.accent) else
+                                    listOf(skin.accent.copy(alpha = 0.22f), skin.accent.copy(alpha = 0.06f))
                             )
                         )
                         .border(1.dp, skin.accent.copy(alpha = 0.38f), RoundedCornerShape(30.dp))
@@ -738,13 +830,13 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(skin.accent.copy(alpha = 0.22f)),
+                            .background(if (sakuraLight) Color.White.copy(alpha = 0.20f) else skin.accent.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.Mic,
                             contentDescription = null,
-                            tint = skin.accent,
+                            tint = if (sakuraLight) Color.White else skin.accent,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -753,13 +845,13 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         "فرمان هوشمند",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = skin.onBackdrop,
+                        color = quickContent,
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
                         Icons.Filled.AutoAwesome,
                         contentDescription = null,
-                        tint = skin.accent.copy(alpha = 0.9f),
+                        tint = if (sakuraLight) Color.White else skin.accent.copy(alpha = 0.9f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -792,13 +884,14 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        when (recentFilter) {
+                        (when (recentFilter) {
                             1 -> "واریزهای اخیر"
                             2 -> "برداشت‌های اخیر"
                             else -> "تراکنش‌های اخیر"
-                        },
+                        }) + (recentAccountId?.let { id -> accounts.firstOrNull { it.id == id }?.title?.let { " • $it" } } ?: ""),
                         style = MaterialTheme.typography.titleMedium,
-                        color = skin.onBackdrop
+                        color = skin.onBackdrop,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     // با فیلتر فعال، راه برگشت به همه تراکنش‌ها
                     if (recentFilter != 0) {
@@ -813,11 +906,6 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         )
                     }
                 }
-            }
-            val shownRecent = when (recentFilter) {
-                1 -> recent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.DEPOSIT }
-                2 -> recent.filter { it.direction == ir.kharjyar.app.data.db.TxDirection.WITHDRAW }
-                else -> recent
             }
             if (shownRecent.isEmpty()) {
                 item {
@@ -898,10 +986,12 @@ private fun heroChipBg(skin: ir.kharjyar.app.ui.theme.AppSkin): Color =
 @Composable
 private fun AccountBelowCardPanel(
     income:String, expense:String, incomeColor:Color, expenseColor:Color,
-    appBalance:String, smsBalance:String?, discrepancy:String?, hasDiscrepancy:Boolean,
-    onDiscrepancy:()->Unit, onRefresh:()->Unit
+    appBalance:String, smsBalance:String?, smsDate:String?, appBalanceKnown:Boolean, discrepancy:String?, hasDiscrepancy:Boolean,
+    isCash:Boolean, refreshing:Boolean, incomeSelected:Boolean, expenseSelected:Boolean,
+    onIncome:()->Unit, onExpense:()->Unit, onDiscrepancy:()->Unit, onRefresh:()->Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(top=7.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        if (!isCash) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
             AccountBalanceTile("مانده برنامه",appBalance,Icons.Filled.AccountBalanceWallet,Color(0xFF8ED8FF),Modifier.weight(1f))
             AccountBalanceTile("مانده پیامکی",smsBalance?:"ثبت نشده",Icons.Filled.Sms,Color(0xFFFFD77A),Modifier.weight(1f))
@@ -915,17 +1005,27 @@ private fun AccountBelowCardPanel(
             Icon(if(hasDiscrepancy)Icons.Filled.WarningAmber else Icons.Filled.Verified,null,tint=if(hasDiscrepancy)Color(0xFFFFB1B8)else Color(0xFF82E6B1),modifier=Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";else->"مانده‌ها بدون مغایرت هستند"},
+                (when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";!appBalanceKnown->"مانده برنامه نامشخص است";else->"مانده‌ها بدون مغایرت هستند"}) +
+                    (smsDate?.let { "\nمنبع: پیامک بانک، $it" } ?: ""),
                 style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color.White,
                 modifier=Modifier.weight(1f),maxLines=2
             )
-            TextButton(onClick=onRefresh,contentPadding=PaddingValues(horizontal=7.dp,vertical=2.dp)){
-                Icon(Icons.Filled.Refresh,null,Modifier.size(17.dp),tint=Color.White);Spacer(Modifier.width(3.dp));Text("بروزرسانی",style=MaterialTheme.typography.labelMedium,color=Color.White)
+            TextButton(onClick=onRefresh,enabled=!refreshing,contentPadding=PaddingValues(horizontal=7.dp,vertical=2.dp)){
+                val rotation = if (refreshing) {
+                    val transition = rememberInfiniteTransition(label="balanceRefresh")
+                    val angle by transition.animateFloat(initialValue=0f,targetValue=360f,animationSpec=infiniteRepeatable(tween(700,easing=LinearEasing)),label="balanceRefreshRotation")
+                    angle
+                } else 0f
+                Icon(Icons.Filled.Refresh,if(refreshing) "در حال خواندن پیامک" else null,Modifier.size(17.dp).graphicsLayer { rotationZ=rotation },tint=Color.White)
+                Spacer(Modifier.width(3.dp))
+                if(refreshing) Text("در حال خواندن",style=MaterialTheme.typography.labelMedium,color=Color.White)
+                else Text("بروزرسانی",style=MaterialTheme.typography.labelMedium,color=Color.White)
             }
         }
+        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            CompactAccountFlow("واریز",income,incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f))
-            CompactAccountFlow("برداشت",expense,expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f))
+            CompactAccountFlow("واریز",income,incomeColor,Icons.Filled.SouthWest,Modifier.weight(1f),selected=incomeSelected,onClick=onIncome)
+            CompactAccountFlow("برداشت",expense,expenseColor,Icons.Filled.NorthEast,Modifier.weight(1f),selected=expenseSelected,onClick=onExpense)
         }
     }
 }
@@ -939,8 +1039,12 @@ private fun AccountBalanceTile(label:String,value:String,icon:ImageVector,tint:C
 }
 
 @Composable
-private fun CompactAccountFlow(label:String,value:String,tint:Color,icon:ImageVector,modifier:Modifier=Modifier){
-    Column(modifier.background(Color.Black.copy(alpha=.34f),RoundedCornerShape(12.dp)).border(1.dp,tint.copy(alpha=.30f),RoundedCornerShape(12.dp)).padding(horizontal=9.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+private fun CompactAccountFlow(label:String,value:String,tint:Color,icon:ImageVector,modifier:Modifier=Modifier,selected:Boolean=false,onClick:()->Unit){
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(if(selected)tint.copy(alpha=.30f) else Color.Black.copy(alpha=.34f),shape)
+        .border(if(selected) 2.dp else 1.dp,tint.copy(alpha=if(selected) .95f else .30f),shape)
+        .semantics { this.selected = selected }.clickable(onClick=onClick).padding(horizontal=9.dp,vertical=7.dp),
+        verticalArrangement=Arrangement.spacedBy(3.dp)){
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){Icon(icon,null,tint=tint,modifier=Modifier.size(17.dp));Text(label,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color.White.copy(.86f),maxLines=1)}
         Text(value,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Black,color=Color.White,maxLines=2)
     }
@@ -1001,9 +1105,9 @@ private fun SummaryChip(
 /** سری روزانه درآمد/هزینه برای n روز اخیر (بر اساس روز شمسی/منطقه زمانی تهران). */
 internal fun buildDailySeries(
     txs: List<ir.kharjyar.app.data.db.TransactionEntity>,
-    days: Int
+    days: Int,
+    today: PersianDate = PersianDate.today()
 ): Pair<List<Long>, List<Long>> {
-    val today = PersianDate.today()
     val income = MutableList(days) { 0L }
     val expense = MutableList(days) { 0L }
     val dayStartList = (0 until days).map { today.plusDays(-(days - 1 - it)) }

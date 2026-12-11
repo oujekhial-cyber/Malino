@@ -1,5 +1,10 @@
 package ir.kharjyar.app.ui.screens
 
+import ir.kharjyar.app.ui.components.VoiceCaptureDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.Icon
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,11 +57,14 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     val settings by viewModel.settings.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val allTransactions by viewModel.allTransactions.collectAsState()
     val scope = rememberCoroutineScope()
 
     var tx by remember { mutableStateOf<TransactionEntity?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var duplicateResolved by remember { mutableStateOf(false) }
+    var financialFieldsEdited by remember { mutableStateOf(false) }
+    var autoTransferSuggestion by remember { mutableStateOf(false) }
 
     var accountId by remember { mutableStateOf<Long?>(null) }
     var amountText by remember { mutableStateOf("") }
@@ -69,14 +77,34 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var minute by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDelete by remember { mutableStateOf(false) }
+    var showApplyToBalance by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var showVoice by remember { mutableStateOf(false) }
+    var savingTransfer by remember { mutableStateOf(false) }
+    var counterpartChoice by remember(txId) { mutableStateOf(CounterpartChoice.LATER) }
+    var counterpartAccount by remember(txId) { mutableStateOf<Long?>(null) }
+    var counterpartTx by remember(txId) { mutableStateOf<Long?>(null) }
+    if (showVoice) VoiceCaptureDialog(
+        onResult = { spoken ->
+            val text = sanitizeSpeechText(spoken)
+            description = if (description.isBlank()) text else description.trimEnd() + " " + text
+            voiceError = null
+            showVoice = false
+        },
+        onDismiss = { showVoice = false },
+        onError = { message -> voiceError = message; showVoice = false }
+    )
 
     LaunchedEffect(txId) {
         // پیش از نمایش فرم، بررسی کن آیا کاربر همین برداشت/واریز را از مسیر دستی
         // ثبت کرده است؛ در این حالت کلیک اعلان نباید فرم ثبت دوباره را باز کند.
         val existingId = viewModel.repo.resolvePendingDuplicate(txId)
         duplicateResolved = existingId != null
+        if (existingId == null) viewModel.repo.refreshSmsTransferSuggestion(txId)
         val loadedTx = viewModel.repo.txDao.byId(existingId ?: txId)
         tx = loadedTx
+        autoTransferSuggestion = loadedTx?.transferGroupId?.let { viewModel.repo.transferDao.byId(it)?.note } ==
+            ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE
         loadedTx?.let { t ->
             accountId = t.accountId
             // نمایش مبلغ با واحد نمایش فعلی؛ ذخیره همیشه ریال
@@ -85,9 +113,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 MoneyUnit.RIAL -> t.amountRial.toString()
             }
             direction = t.direction
-            nature = if (t.nature == 0) {
-                if (t.direction == 0) 1 else 2 // پیشنهاد اولیه از جهت؛ کاربر تأیید می‌کند
-            } else t.nature
+            nature = t.nature
             categoryId = t.categoryId
             description = t.description
             val pd = PersianDate.fromMillis(t.occurredAt)
@@ -96,6 +122,22 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             hour = zdt.hour; minute = zdt.minute
         }
         loaded = true
+    }
+
+    // The counterpart SMS can arrive while this form is open. Never replace a choice already edited by the user.
+    LaunchedEffect(allTransactions, loaded) {
+        val previous = tx ?: return@LaunchedEffect
+        val latest = allTransactions.firstOrNull { it.id == previous.id } ?: return@LaunchedEffect
+        if (latest.transferGroupId != previous.transferGroupId || latest.nature != previous.nature) {
+            val isAuto = latest.transferGroupId?.let { viewModel.repo.transferDao.byId(it)?.note } ==
+                ir.kharjyar.app.core.transfer.VerifiedSmsTransfer.GROUP_NOTE
+            if (!financialFieldsEdited && previous.status == TxStatus.PENDING) {
+                nature = latest.nature
+                categoryId = latest.categoryId
+            }
+            autoTransferSuggestion = isAuto
+            tx = latest
+        }
     }
 
     if (!loaded) {
@@ -113,6 +155,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     }
 
     val isPending = t.status == TxStatus.PENDING
+    val includedInBalance = accounts.firstOrNull { it.id == t.accountId }?.let { ir.kharjyar.app.core.balance.AccountBalance.includedInEstimate(it, t) } == true
     Column(
         modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -134,12 +177,15 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         if (isPending) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Text(
-                    "این پیش‌نویس از پیامک بانکی ساخته شده و هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید.",
+                    if (includedInBalance) "این پیامک در مانده برآوردی حساب لحاظ شده، اما هنوز نیاز به بررسی و تکمیل دارد." else if (t.source == ir.kharjyar.app.data.db.TxSource.SMS) "این پیش‌نویس از پیامک بانکی ساخته شده و هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید." else "این تراکنش هنوز قطعی نیست. مقادیر را بررسی و تأیید کنید.",
                     modifier = Modifier.padding(12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
+        }
+        if (isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS && !t.affectsBalanceWhilePending) {
+            TextButton(onClick = { showApplyToBalance = true }) { Text("اعمال در مانده بدون تکمیل تراکنش") }
         }
         if (t.balanceAfterRial != null) {
             Text(
@@ -149,11 +195,15 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             )
         }
 
-        AccountPicker(accounts.filter { !it.archived || it.id == t.accountId }, accountId) { accountId = it }
+        if (autoTransferSuggestion && isPending) {
+            Text("پیشنهاد انتقال بین حساب‌های خودم: دو پیامک با مبلغ یکسان، جهت مخالف و زمان یکسان در حساب‌های متفاوت پیدا شد. پیش از تأیید بررسی کنید.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        AccountPicker(accounts.filter { !it.archived || it.id == t.accountId }, accountId) { financialFieldsEdited = true; accountId = it }
 
         AmountTextField(
             value = amountText,
-            onValueChange = { amountText = it },
+            onValueChange = { financialFieldsEdited = true; amountText = it },
             label = "مبلغ",
             unit = settings.moneyUnit,
             supportingText = Money.inputToRial(amountText, settings.moneyUnit)
@@ -161,9 +211,17 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             modifier = Modifier.fillMaxWidth()
         )
 
-        NaturePicker(nature, direction, onNature = { nature = it }, onDirection = { direction = it })
+        NaturePicker(nature, direction, onNature = { financialFieldsEdited = true; nature = it }, onDirection = { financialFieldsEdited = true; direction = it })
+        val pairedTransfer = t.transferGroupId != null && allTransactions.count { it.transferGroupId == t.transferGroupId } > 1
+        if (nature == TxNature.TRANSFER && !pairedTransfer) {
+            TransferCounterpartPicker(accounts, allTransactions, accountId, t.id,
+                Money.inputToRial(amountText, settings.moneyUnit), direction, counterpartChoice,
+                onChoice = { counterpartChoice = it; counterpartAccount = null; counterpartTx = null },
+                targetId = counterpartAccount, onTarget = { counterpartAccount = it },
+                existingId = counterpartTx, onExisting = { counterpartTx = it })
+        }
         CategoryPicker(
-            categories = categories,
+            categories = ir.kharjyar.app.core.category.categoriesByUsage(categories, allTransactions),
             selectedId = categoryId,
             nature = nature,
             onCreate = { name ->
@@ -174,7 +232,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 }
             }
         ) { categoryId = it }
-        DatePickerRow(date, hour, minute, onDate = { date = it }, onTime = { h, m -> hour = h; minute = m })
+        DatePickerRow(date, hour, minute, onDate = { financialFieldsEdited = true; date = it }, onTime = { h, m -> financialFieldsEdited = true; hour = h; minute = m })
         if (t.timeIsApproximate) {
             Text(
                 "زمان از پیامک قابل استخراج نبود؛ زمان دریافت پیامک به‌عنوان پیش‌فرض استفاده شده است.",
@@ -183,6 +241,16 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             )
         }
 
+        if (isPending && t.source == ir.kharjyar.app.data.db.TxSource.SMS) {
+            OutlinedButton(onClick = {
+                voiceError = null
+                showVoice = true
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Mic, contentDescription = null)
+                Text("گفتن توضیحات تراکنش")
+            }
+            voiceError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },
@@ -210,9 +278,13 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                     acc == null -> error = "حساب را انتخاب کنید"
                     amount == null || amount <= 0 -> error = "مبلغ معتبر وارد کنید"
                     nature == 0 -> error = "ماهیت تراکنش را مشخص کنید"
+                    nature == TxNature.TRANSFER && !pairedTransfer && counterpartChoice == CounterpartChoice.CREATE && counterpartAccount == null -> error = "حساب مقابل را انتخاب کنید"
+                    nature == TxNature.TRANSFER && !pairedTransfer && counterpartChoice == CounterpartChoice.EXISTING && counterpartTx == null -> error = "تراکنش حساب مقابل را انتخاب کنید"
                     else -> {
                         error = null
+                        savingTransfer = true
                         scope.launch {
+                            try {
                             viewModel.repo.confirmTransaction(
                                 txId = t.id,
                                 accountId = acc,
@@ -221,17 +293,23 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                                 nature = nature,
                                 categoryId = categoryId,
                                 description = description.trim(),
-                                occurredAt = PersianDate.toMillis(date, hour, minute)
+                                occurredAt = PersianDate.toMillis(date, hour, minute),
+                                counterpartAccountId = counterpartAccount.takeIf { !pairedTransfer && nature == TxNature.TRANSFER && counterpartChoice == CounterpartChoice.CREATE },
+                                existingCounterpartId = counterpartTx.takeIf { !pairedTransfer && nature == TxNature.TRANSFER && counterpartChoice == CounterpartChoice.EXISTING }
                             )
                             ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context)
                             // ثبت تراکنش باید بی‌وقفه تمام شود؛ ساخت و مدیریت قانون‌های
                             // خودکار فقط از بخش اختصاصی دسته‌بندی‌ها انجام می‌شود.
                             nav.popBackStack()
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { error = e.message ?: "ثبت انتقال انجام نشد" }
+                            finally { savingTransfer = false }
                         }
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !savingTransfer
         ) { Text(if (isPending) "تأیید و ثبت" else "ذخیره تغییرات") }
 
         if (isPending) {
@@ -247,21 +325,31 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
         }
     }
 
-    if (showDelete) {
+    if (showApplyToBalance) {
         AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("حذف تراکنش") },
-            text = { Text("این تراکنش برای همیشه حذف می‌شود. ادامه می‌دهید؟") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        viewModel.repo.txDao.delete(t.id)
-                        showDelete = false
-                        nav.popBackStack()
-                    }
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("انصراف") } }
+            onDismissRequest = { showApplyToBalance = false },
+            title = { Text("اعمال پیامک در مانده؟") },
+            text = { Text("برای پیامک قدیمی یا حساب نامطمئن، ممکن است مبلغ از قبل در مبنای مانده لحاظ شده باشد. ابتدا حساب و مانده را بررسی کنید تا مبلغ دوبار حساب نشود. جزئیات تراکنش همچنان در انتظار تکمیل می‌ماند.") },
+            confirmButton = { TextButton(onClick = {
+                showApplyToBalance = false
+                scope.launch {
+                    if (viewModel.repo.includeSmsDraftInBalance(t.id)) {
+                        tx = viewModel.repo.txDao.byId(t.id)
+                        ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context)
+                    } else error = "اعمال در مانده انجام نشد؛ حساب و تاریخ مبنای مانده را بررسی کنید."
+                }
+            }) { Text("اعمال در مانده") } },
+            dismissButton = { TextButton(onClick = { showApplyToBalance = false }) { Text("انصراف") } }
         )
+    }
+
+    if (showDelete) {
+        TransferDeletionDialog(selected = listOf(t), all = allTransactions, onDismiss = { showDelete = false }) { items ->
+            scope.launch {
+                viewModel.repo.trashTransactions(items.map { it.id })
+                showDelete = false
+                nav.popBackStack()
+            }
+        }
     }
 }

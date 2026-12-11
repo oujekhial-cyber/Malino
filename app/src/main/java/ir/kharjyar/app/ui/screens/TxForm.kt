@@ -90,10 +90,12 @@ private val financialFlowChoices=listOf(
 @Composable
 fun NaturePicker(nature:Int,direction:Int,onNature:(Int)->Unit,onDirection:(Int)->Unit,showDirection:Boolean=true){
     val compatible=if(showDirection)financialFlowChoices else financialFlowChoices.filter{it.direction==direction}
-    val selected=compatible.firstOrNull{it.direction==direction&&it.nature==nature}?:compatible.first()
+    val selected=compatible.firstOrNull{it.direction==direction&&it.nature==nature}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-        ComboBox(label="نوع جریان مالی",options=compatible.map{it.id},selected=selected.id,labelOf={id->compatible.first{it.id==id}.title},onSelect={id->val choice=compatible.first{it.id==id};onDirection(choice.direction);onNature(choice.nature)})
-        Text(when(selected.id){1->"موجودی و درآمد هر دو افزایش می‌یابند.";2->"موجودی و هزینه هر دو افزایش می‌یابند.";3,4->"موجودی حساب تغییر می‌کند، اما در جمع درآمد و هزینه محاسبه نمی‌شود.";5->"موجودی حساب بیشتر می‌شود، ولی این مبلغ درآمد نیست.";else->"موجودی حساب کمتر می‌شود، ولی این مبلغ هزینه مصرفی نیست."},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        ComboBox(label="نوع جریان مالی",options=(if(selected==null) listOf(0) else emptyList())+compatible.map{it.id},selected=selected?.id?:0,
+            labelOf={id->if(id==0) "انتخاب کنید — نیاز به بررسی" else compatible.first{it.id==id}.title},
+            onSelect={id->compatible.firstOrNull{it.id==id}?.let{choice->onDirection(choice.direction);onNature(choice.nature)}})
+        Text(when(selected?.id){null->"از روی واریز یا برداشت به‌تنهایی نمی‌توان درآمد، هزینه یا انتقال را با اطمینان تعیین کرد.";1->"موجودی و درآمد هر دو افزایش می‌یابند.";2->"موجودی و هزینه هر دو افزایش می‌یابند.";3,4->"موجودی حساب تغییر می‌کند، اما در جمع درآمد و هزینه محاسبه نمی‌شود.";5->"موجودی حساب بیشتر می‌شود، ولی این مبلغ درآمد نیست.";else->"موجودی حساب کمتر می‌شود، ولی این مبلغ هزینه مصرفی نیست."},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -173,4 +175,42 @@ fun DatePickerRow(
         onDate = onDate,
         onTime = onTime
     )
+}
+
+internal enum class CounterpartChoice { LATER, CREATE, EXISTING }
+
+/** Never guess the second movement: the user selects whether to create, link or defer it. */
+@Composable
+internal fun TransferCounterpartPicker(
+    accounts: List<AccountEntity>, transactions: List<ir.kharjyar.app.data.db.TransactionEntity>,
+    accountId: Long?, currentTxId: Long?, amountRial: Long?, direction: Int,
+    choice: CounterpartChoice, onChoice: (CounterpartChoice) -> Unit,
+    targetId: Long?, onTarget: (Long) -> Unit, existingId: Long?, onExisting: (Long) -> Unit
+) {
+    val targets = accounts.filter { !it.archived && it.id != accountId }
+    val opposite = if (direction == TxDirection.DEPOSIT) TxDirection.WITHDRAW else TxDirection.DEPOSIT
+    val candidates = transactions.filter { tx ->
+        tx.id != currentTxId && tx.accountId != accountId && tx.amountRial == amountRial &&
+            tx.direction == opposite && tx.deletedAt == null &&
+            (tx.transferGroupId == null || transactions.count { it.transferGroupId == tx.transferGroupId } == 1)
+    }
+    ComboBox(label="وضعیت تراکنش حساب مقابل", options=CounterpartChoice.entries.toList(), selected=choice,
+        labelOf={ when(it) { CounterpartChoice.CREATE -> "ثبت خودکار تراکنش مقابل"; CounterpartChoice.EXISTING -> "قبلاً ثبت شده؛ انتخاب تراکنش"; CounterpartChoice.LATER -> "بعداً خودم ثبت می‌کنم" } }, onSelect=onChoice)
+    when(choice) {
+        CounterpartChoice.CREATE -> {
+            ComboBox(label="حساب مقابل", options=targets.map { it.id }, selected=targetId,
+                labelOf={ id -> targets.firstOrNull { it.id == id }?.title ?: "انتخاب حساب" },
+                placeholder="انتخاب حساب", onSelect=onTarget)
+            Text("یک تراکنش با جهت مخالف در حساب انتخاب‌شده ثبت می‌شود.",style=MaterialTheme.typography.bodySmall)
+        }
+        CounterpartChoice.EXISTING -> {
+            ComboBox(label="تراکنش ثبت‌شده حساب مقابل", options=candidates.map { it.id }, selected=existingId,
+                labelOf={ id -> candidates.firstOrNull { it.id == id }?.let { tx ->
+                    "${accounts.firstOrNull { it.id == tx.accountId }?.title ?: "حساب"} — ${PersianDate.formatDateTime(tx.occurredAt)} — ${tx.description.take(35)}"
+                } ?: "انتخاب تراکنش" }, placeholder="انتخاب تراکنش", onSelect=onExisting)
+            if (candidates.isEmpty()) Text("تراکنش هم‌مبلغ با جهت مخالف پیدا نشد؛ مبلغ و حساب را بررسی کنید.",style=MaterialTheme.typography.bodySmall)
+            else Text("تراکنش انتخاب‌شده نیز انتقال محسوب می‌شود؛ جزئیات آن را بررسی کنید.",style=MaterialTheme.typography.bodySmall)
+        }
+        CounterpartChoice.LATER -> Text("فقط همین سمت ثبت می‌شود و حساب مقابل تغییری نمی‌کند.",style=MaterialTheme.typography.bodySmall)
+    }
 }

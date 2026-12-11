@@ -60,6 +60,14 @@ fun AccountFromSmsScreen(viewModel: AppViewModel, nav: NavHostController, smsId:
         return
     }
 
+    if (ir.kharjyar.app.core.sms.SmsClassifier.isOtp(s.body)) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("این پیامک رمز یک‌بارمصرف است و به عنوان تراکنش پردازش نمی‌شود.")
+            TextButton(onClick = { nav.popBackStack() }) { Text("بازگشت") }
+        }
+        return
+    }
+
     suspend fun linkAndReprocess(accountId: Long) {
         // ثبت نگاشت فرستنده -> حساب (بدون hint؛ کاربر می‌تواند بعداً دقیق کند)
         val existing = viewModel.repo.accountDao.sendersOf(accountId)

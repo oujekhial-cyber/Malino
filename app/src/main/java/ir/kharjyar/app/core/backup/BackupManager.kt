@@ -24,7 +24,7 @@ class BackupManager(
         else BackupCrypto.encrypt(json, password)
     }
 
-    private suspend fun snapshot(): BackupPayload =
+    private suspend fun snapshot(): BackupPayload = repo.db.withTransaction {
         BackupPayload(
             createdAt = System.currentTimeMillis(),
             accounts = repo.accountDao.allOnce().map { BAccount.of(it) },
@@ -32,7 +32,7 @@ class BackupManager(
             categories = repo.categoryDao.allOnce().map { BCategory.of(it) },
             rules = repo.categoryDao.allRulesOnce().map { BRule.of(it) },
             templates = repo.templateDao.allOnce().map { BTemplate.of(it) },
-            transactions = repo.txDao.allOnce().map { BTransaction.of(it) },
+            transactions = repo.txDao.allIncludingTrashOnce().map { BTransaction.of(it) },
             transferGroups = repo.transferDao.allOnce().map { BTransferGroup.of(it) },
             smsQueue = repo.smsDao.allOnce().map { BSms.of(it) },
             blockedSenders = repo.blockedSenderDao.allOnce().map { BBlockedSender.of(it) }, spamMessages = repo.spamSmsDao.allOnce().map { BSpamSms.of(it) },
@@ -46,10 +46,12 @@ class BackupManager(
             localFinancialState = exportLocalFinancialState(),
             settings = settings.exportForBackup()
         )
+    }
 
     private fun exportLocalFinancialState():Map<String,String>{
         val p=appContext.getSharedPreferences("ration_card_local",android.content.Context.MODE_PRIVATE)
         return mapOf(
+            "custom_banks" to ir.kharjyar.app.core.bank.CustomBanks.export(appContext),
             "ration.members" to p.getInt("members",1).toString(),
             "ration.balance" to p.getLong("balance",0L).toString(),
             "ration.checked" to p.getString("checked","").orEmpty()
@@ -58,6 +60,7 @@ class BackupManager(
 
     private fun restoreLocalFinancialState(values:Map<String,String>){
         if(values.isEmpty())return
+        values["custom_banks"]?.let { ir.kharjyar.app.core.bank.CustomBanks.restore(appContext, it) }
         val edit=appContext.getSharedPreferences("ration_card_local",android.content.Context.MODE_PRIVATE).edit()
         values["ration.members"]?.toIntOrNull()?.coerceIn(1,20)?.let{edit.putInt("members",it)}
         values["ration.balance"]?.toLongOrNull()?.coerceAtLeast(0)?.let{edit.putLong("balance",it)}
@@ -101,6 +104,27 @@ class BackupManager(
         val current = snapshot()
         fun <T, K> merged(backup: List<T>, now: List<T>, key: (T) -> K): List<T> =
             (backup + now).associateBy(key).values.toList()
+        // A row ID may collide across backups. Never let a linked loan/payment point at an
+        // unrelated transaction selected from the other snapshot during a merge.
+        val backupTransactions = payload.transactions.associateBy { it.id }
+        val currentTransactions = current.transactions.associateBy { it.id }
+        fun safeLink(id: Long?, fromCurrent: Boolean): Long? {
+            if (id == null) return null
+            val original = if (fromCurrent) currentTransactions[id] else backupTransactions[id]
+            val selected = currentTransactions[id] ?: backupTransactions[id]
+            return if (original == null || original != selected) null else id
+        }
+        val currentLoanIds = current.loans.mapTo(mutableSetOf()) { it.id }
+        val currentInstallmentIds = current.installments.mapTo(mutableSetOf()) { it.id }
+        val combinedLoans = merged(payload.loans,current.loans){it.id}.map {
+            it.copy(principalTransactionId = safeLink(it.principalTransactionId, it.id in currentLoanIds))
+        }
+        val combinedInstallments = merged(payload.installments,current.installments){it.id}.map {
+            it.copy(paymentTransactionId = safeLink(it.paymentTransactionId, it.id in currentInstallmentIds))
+        }
+        val combinedLocalState = (payload.localFinancialState + current.localFinancialState).toMutableMap()
+        combinedLocalState["custom_banks"] = ir.kharjyar.app.core.bank.CustomBanks.mergeJson(
+            payload.localFinancialState["custom_banks"], current.localFinancialState["custom_banks"])
         val combined = payload.copy(
             createdAt = System.currentTimeMillis(),
             accounts = merged(payload.accounts,current.accounts){it.id}, senders = merged(payload.senders,current.senders){it.id},
@@ -109,11 +133,11 @@ class BackupManager(
             smsQueue = merged(payload.smsQueue,current.smsQueue){it.fingerprint}, blockedSenders = merged(payload.blockedSenders,current.blockedSenders){it.sender}, spamMessages = merged(payload.spamMessages,current.spamMessages){it.fingerprint},
             debtPeople = merged(payload.debtPeople,current.debtPeople){it.id}, debts = merged(payload.debts,current.debts){it.id}, debtPayments = merged(payload.debtPayments,current.debtPayments){it.id},
             checks = merged(payload.checks,current.checks){it.id}, bankBalances = merged(payload.bankBalances,current.bankBalances){it.accountId}, notes = merged(payload.notes,current.notes){it.id},
-            loans = merged(payload.loans,current.loans){it.id}, installments = merged(payload.installments,current.installments){it.id}, assets = merged(payload.assets,current.assets){it.id}, stockSmsDrafts = merged(payload.stockSmsDrafts,current.stockSmsDrafts){it.fingerprint},
+            loans = combinedLoans, installments = combinedInstallments, assets = merged(payload.assets,current.assets){it.id}, stockSmsDrafts = merged(payload.stockSmsDrafts,current.stockSmsDrafts){it.fingerprint},
             assetTrades = merged(payload.assetTrades,current.assetTrades){it.id}, attachments = merged(payload.attachments,current.attachments){it.id}, reminders = merged(payload.reminders,current.reminders){it.id},
             profiles = merged(payload.profiles,current.profiles){it.id}, coveredPeople = merged(payload.coveredPeople,current.coveredPeople){it.id}, vehicles = merged(payload.vehicles,current.vehicles){it.id},
             oilServices = merged(payload.oilServices,current.oilServices){it.id}, utilityBillProfiles = merged(payload.utilityBillProfiles,current.utilityBillProfiles){it.identifier}, civicMessages = merged(payload.civicMessages,current.civicMessages){it.fingerprint},
-            privateFiles = merged(payload.privateFiles,current.privateFiles){it.path}, localFinancialState = payload.localFinancialState + current.localFinancialState, settings = current.settings
+            privateFiles = merged(payload.privateFiles,current.privateFiles){it.path}, localFinancialState = combinedLocalState, settings = current.settings
         )
         return restore(combined)
     }
@@ -127,6 +151,7 @@ class BackupManager(
      * می‌شوند تا مورد تکراری در صف نیفتد.
      */
     suspend fun restore(payload: BackupPayload): RestoreReport {
+        payload.localFinancialState["custom_banks"]?.let { org.json.JSONObject(it) }
         val db = repo.db
         var report = RestoreReport(0, 0)
         db.withTransaction {
@@ -142,7 +167,14 @@ class BackupManager(
 
             db.clearAllTablesInTransaction(clearTemplates = payload.templates.isNotEmpty())
             if (payload.templates.isNotEmpty()) payload.templates.forEach { repo.templateDao.insert(it.toEntity()) }
-            payload.accounts.forEach { repo.accountDao.insert(it.toEntity()) }
+            val restoredTransactions = payload.transactions.map { it.toEntity() }
+            payload.accounts.forEach { saved ->
+                val account = saved.toEntity()
+                val restored = if (saved.hasProgramBalanceOffset) account else account.copy(
+                    programBalanceOffsetRial = ir.kharjyar.app.core.balance.AccountBalance.legacyOffset(account, restoredTransactions)
+                )
+                repo.accountDao.insert(restored)
+            }
             payload.senders.forEach { repo.accountDao.insertSender(it.toEntity()) }
             payload.categories.forEach { repo.categoryDao.insert(it.toEntity()) }
             payload.rules.forEach { repo.categoryDao.insertRule(it.toEntity()) }

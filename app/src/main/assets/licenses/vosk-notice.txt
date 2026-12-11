@@ -1,0 +1,7 @@
+This application contains Vosk (https://github.com/alphacep/vosk-api) and the
+vosk-model-small-fa-0.42 Persian model (https://alphacephei.com/vosk/models),
+both provided under the Apache License, Version 2.0. The model archive is
+retrieved at build time and verified by SHA-256 before inclusion.
+Vosk uses JNA (https://github.com/java-native-access/jna), available under
+Apache-2.0 or LGPL-2.1-or-later; this distribution uses its Apache-2.0 option.
+See vosk-apache-2.0.txt for the license text.

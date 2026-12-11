@@ -54,9 +54,12 @@ enum class WidgetAlign { START, CENTER, END }
 /** جای عمودی متن‌های ویجت: بالا، وسط یا پایین. */
 enum class WidgetVAlign { TOP, CENTER, BOTTOM }
 
+/** بازه‌های مجاز بارگذاری پیامک‌های شهروندی بر حسب روز؛ صفر = فقط روز جاری. */
+val CIVIC_SMS_WINDOWS = listOf(0, 7, 30, 180, 365)
+
 data class AppSettings(
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val palette: Palette = Palette.MINIMAL_DAY,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val palette: Palette = Palette.SAKURA,
     val moneyUnit: MoneyUnit = MoneyUnit.RIAL,
     val appLockEnabled: Boolean = false,
     val lockTimeoutSeconds: Int = 60,
@@ -89,6 +92,10 @@ data class AppSettings(
     val widgetPalette: Palette = Palette.SAKURA,
     val widgetTitleSize: Int = 15,
     val widgetWeatherSize: Int = 12,
+    /** اندازه مستقل آیکون وضعیت هوا بر حسب dp. */
+    val widgetWeatherIconSize: Int = 24,
+    /** چیدمان آزاد ذخیره‌شده؛ null یعنی قالب استاندارد قدیمی. */
+    val widgetFreePlacement: String? = null,
     val widgetWeatherAlign: WidgetAlign = WidgetAlign.CENTER,
     val widgetWeatherVAlign: WidgetVAlign = WidgetVAlign.TOP,
     /** آیا یک‌بار به‌صورت خودکار پیشنهاد افزودن ویجت داده شده است؟ */
@@ -98,11 +105,15 @@ data class AppSettings(
     /** ارقام فارسی یا لاتین در کل برنامه و ویجت. */
     val digitStyle: DigitStyle = DigitStyle.PERSIAN,
     /** حرکت آرام هاله نور شیشه‌ای روی کارت‌های صفحه خانه. */
-    val cardShine: Boolean = false,
+    val cardShine: Boolean = true,
     /** مقیاس متن و اعداد کل برنامه؛ ۱۰۰ اندازه استاندارد است. */
     val appFontScale: Int = 100,
     /** نمایش مبالغ در کارت خانه (با دکمه چشم عوض می‌شود و ماندگار است). */
     val amountsVisible: Boolean = true,
+    val showHomeSummaryCard: Boolean = true,
+    /** سقف ماهانه ریالی برای هر دسته، تکرارشونده در همه ماه‌ها. */
+    val categoryBudgets: Map<Long, Long> = emptyMap(),
+    val homeShortcuts: List<String> = DEFAULT_HOME_SHORTCUTS,
     val bankFeePercent: Float = 1f,
     val dashboardAccountOrder: List<Long> = emptyList(),
     /** ترتیب دلخواه پلاک‌ها در صفحه وسایل نقلیه. */
@@ -126,7 +137,9 @@ data class AppSettings(
     /** قابلیت آنلاین آزمایشی؛ پیش‌فرض خاموش است و کلید آن جداگانه در Keystore می‌ماند. */
     val experimentalAiEnabled: Boolean = false,
     /** ثبت خودکار فقط پس از تکمیل همه فیلدهای اجباری؛ پیش‌فرض خاموش. */
-    val aiAutoRegisterEnabled: Boolean = false
+    val aiAutoRegisterEnabled: Boolean = false,
+    /** بازهٔ بارگذاری پیامک‌های خوانده‌نشدهٔ شهروندی از صندوق پیامک؛ پیش‌فرض یک سال. */
+    val civicSmsWindowDays: Int = 365
 )
 
 class SettingsRepository(private val context: Context) {
@@ -154,6 +167,8 @@ class SettingsRepository(private val context: Context) {
         val WIDGET_PALETTE = stringPreferencesKey("widget_palette")
         val WIDGET_TITLE_SIZE = intPreferencesKey("widget_title_size")
         val WIDGET_WEATHER_SIZE = intPreferencesKey("widget_weather_size")
+        val WIDGET_WEATHER_ICON_SIZE = intPreferencesKey("widget_weather_icon_size")
+        val WIDGET_FREE_PLACEMENT = stringPreferencesKey("widget_free_placement")
         val W_WEATHER_ALIGN = stringPreferencesKey("w_weather_align")
         val W_WEATHER_VALIGN = stringPreferencesKey("w_weather_valign")
         val WIDGET_AUTO_PIN = booleanPreferencesKey("widget_auto_pin")
@@ -164,6 +179,9 @@ class SettingsRepository(private val context: Context) {
         val CARD_SHINE = booleanPreferencesKey("card_shine")
         val APP_FONT_SCALE = intPreferencesKey("app_font_scale")
         val AMOUNTS_VISIBLE = booleanPreferencesKey("amounts_visible")
+        val SHOW_HOME_SUMMARY_CARD = booleanPreferencesKey("show_home_summary_card")
+        val HOME_SHORTCUTS = stringPreferencesKey("home_shortcuts")
+        val CATEGORY_BUDGETS = stringPreferencesKey("category_budgets")
         val BANK_FEE_PERCENT = floatPreferencesKey("bank_fee_percent_decimal")
         val BANK_FEE_PERCENT_LEGACY = intPreferencesKey("bank_fee_percent")
         val DASHBOARD_ACCOUNT_ORDER = stringPreferencesKey("dashboard_account_order")
@@ -180,22 +198,19 @@ class SettingsRepository(private val context: Context) {
         val W_TITLE_OFFSET_Y = intPreferencesKey("w_title_offset_y")
         val EXPERIMENTAL_AI_ENABLED = booleanPreferencesKey("experimental_ai_enabled")
         val AI_AUTO_REGISTER_ENABLED = booleanPreferencesKey("ai_auto_register_enabled")
+        val CIVIC_SMS_WINDOW_DAYS = intPreferencesKey("civic_sms_window_days")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
-            themeMode = enumOf(p[Keys.THEME], ThemeMode.SYSTEM),
-            palette = enumOf(p[Keys.PALETTE], Palette.MINIMAL_DAY),
+            themeMode = enumOf(p[Keys.THEME], ThemeMode.LIGHT),
+            palette = enumOf(p[Keys.PALETTE], Palette.SAKURA),
             moneyUnit = enumOf(p[Keys.MONEY_UNIT], MoneyUnit.RIAL),
             appLockEnabled = p[Keys.APP_LOCK] ?: false,
             lockTimeoutSeconds = p[Keys.LOCK_TIMEOUT] ?: 60,
             onboardingDone = p[Keys.ONBOARDING] ?: false,
             widgetContent = enumOf(p[Keys.WIDGET_CONTENT], WidgetContent.SUMMARY),
-            widgetLayout = if (
-                p[Keys.W_LAYOUT] == WidgetLayout.ROYAL.name &&
-                p[Keys.WIDGET_AUTO_PIN] == true &&
-                p[Keys.WIDGET_SPLIT_DEFAULT_MIGRATED] != true
-            ) WidgetLayout.SPLIT else enumOf(p[Keys.W_LAYOUT], WidgetLayout.SPLIT),
+            widgetLayout = WidgetLayout.SPLIT, // Legacy and restored templates always use the split skin.
             widgetShowNumbers = p[Keys.WIDGET_NUMBERS] ?: true,
             widgetShowNumbersWhenLocked = p[Keys.WIDGET_NUMBERS_LOCKED] ?: false,
             defaultAccountId = p[Keys.DEFAULT_ACCOUNT]?.takeIf { it > 0 },
@@ -211,6 +226,8 @@ class SettingsRepository(private val context: Context) {
             widgetPalette = enumOf(p[Keys.WIDGET_PALETTE], Palette.SAKURA),
             widgetTitleSize = (p[Keys.WIDGET_TITLE_SIZE] ?: 15).coerceIn(9, 30),
             widgetWeatherSize = (p[Keys.WIDGET_WEATHER_SIZE] ?: 12).coerceIn(8, 28),
+            widgetWeatherIconSize = (p[Keys.WIDGET_WEATHER_ICON_SIZE] ?: 24).coerceIn(12, 48),
+            widgetFreePlacement = p[Keys.WIDGET_FREE_PLACEMENT],
             widgetWeatherAlign = enumOf(p[Keys.W_WEATHER_ALIGN], WidgetAlign.CENTER),
             widgetWeatherVAlign = enumOf(p[Keys.W_WEATHER_VALIGN], WidgetVAlign.TOP),
             widgetAutoPinned = p[Keys.WIDGET_AUTO_PIN] ?: false,
@@ -219,9 +236,12 @@ class SettingsRepository(private val context: Context) {
                 // پرچم سراسری ارقام همگام با تنظیم کاربر نگه داشته می‌شود
                 ir.kharjyar.app.core.text.Digits.usePersianDigits = it == DigitStyle.PERSIAN
             },
-            cardShine = p[Keys.CARD_SHINE] ?: false,
+            cardShine = true, // Old preferences/backups cannot turn the permanent frame off.
             appFontScale = (p[Keys.APP_FONT_SCALE] ?: 100).coerceIn(85, 130),
             amountsVisible = p[Keys.AMOUNTS_VISIBLE] ?: true,
+            showHomeSummaryCard = p[Keys.SHOW_HOME_SUMMARY_CARD] ?: true,
+            categoryBudgets = parseCategoryBudgets(p[Keys.CATEGORY_BUDGETS].orEmpty()),
+            homeShortcuts = p[Keys.HOME_SHORTCUTS]?.let(::parseHomeShortcuts) ?: DEFAULT_HOME_SHORTCUTS,
             bankFeePercent = (p[Keys.BANK_FEE_PERCENT] ?: p[Keys.BANK_FEE_PERCENT_LEGACY]?.toFloat() ?: 1f).coerceIn(0f, 100f),
             dashboardAccountOrder = p[Keys.DASHBOARD_ACCOUNT_ORDER]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
             vehicleOrder = p[Keys.VEHICLE_ORDER]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
@@ -235,7 +255,8 @@ class SettingsRepository(private val context: Context) {
             widgetClockOffsetY = (p[Keys.W_CLOCK_OFFSET_Y] ?: 0).coerceIn(-40, 40),
             widgetTitleOffsetY = (p[Keys.W_TITLE_OFFSET_Y] ?: 0).coerceIn(-40, 40),
             experimentalAiEnabled = p[Keys.EXPERIMENTAL_AI_ENABLED] ?: false,
-            aiAutoRegisterEnabled = p[Keys.AI_AUTO_REGISTER_ENABLED] ?: false
+            aiAutoRegisterEnabled = p[Keys.AI_AUTO_REGISTER_ENABLED] ?: false,
+            civicSmsWindowDays = (p[Keys.CIVIC_SMS_WINDOW_DAYS] ?: 365).let { v -> if (v in CIVIC_SMS_WINDOWS) v else 365 }
         )
     }
 
@@ -253,6 +274,14 @@ class SettingsRepository(private val context: Context) {
         // انتخاب بعدی کاربر (حتی لوکس) باید محترم بماند و دیگر مهاجرت نشود.
         it[Keys.WIDGET_SPLIT_DEFAULT_MIGRATED] = true
     }
+    suspend fun setHomeShortcuts(routes: List<String>) = edit { it[Keys.HOME_SHORTCUTS] = parseHomeShortcuts(routes.joinToString(",")).joinToString(",") }
+
+    suspend fun setCategoryBudget(categoryId: Long, amountRial: Long?) = edit { p ->
+        val values = parseCategoryBudgets(p[Keys.CATEGORY_BUDGETS].orEmpty()).toMutableMap()
+        if (amountRial == null || amountRial <= 0) values.remove(categoryId) else values[categoryId] = amountRial
+        p[Keys.CATEGORY_BUDGETS] = encodeCategoryBudgets(values)
+    }
+
     suspend fun setWidgetShowNumbers(v: Boolean) = edit { it[Keys.WIDGET_NUMBERS] = v }
     suspend fun setWidgetShowNumbersWhenLocked(v: Boolean) = edit { it[Keys.WIDGET_NUMBERS_LOCKED] = v }
     suspend fun setDefaultAccount(v: Long?) = edit { it[Keys.DEFAULT_ACCOUNT] = v ?: 0L }
@@ -268,6 +297,17 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetPalette(v: Palette) = edit { it[Keys.WIDGET_PALETTE] = v.name }
     suspend fun setWidgetTitleSize(v: Int) = edit { it[Keys.WIDGET_TITLE_SIZE] = v.coerceIn(9, 30) }
     suspend fun setWidgetWeatherSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_SIZE] = v.coerceIn(8, 28) }
+    suspend fun setWidgetFreePlacement(v: String) = edit { p ->
+        ir.kharjyar.app.widget.FreeWidgetPlacement.decode(v)?.let { p[Keys.WIDGET_FREE_PLACEMENT] = it.encode() }
+    }
+    /** Restore the same split positions used by a full widget reset, without changing its content or sizes. */
+    suspend fun resetWidgetPlacement() = edit { p ->
+        p.remove(Keys.WIDGET_FREE_PLACEMENT)
+        p.remove(Keys.W_TITLE_ALIGN); p.remove(Keys.W_VALUES_ALIGN); p.remove(Keys.W_VALUES_VALIGN)
+        p.remove(Keys.W_CLOCK_ALIGN); p.remove(Keys.W_TITLE_VALIGN); p.remove(Keys.W_CLOCK_VALIGN)
+        p.remove(Keys.W_WEATHER_ALIGN); p.remove(Keys.W_WEATHER_VALIGN)
+    }
+    suspend fun setWidgetWeatherIconSize(v: Int) = edit { it[Keys.WIDGET_WEATHER_ICON_SIZE] = v.coerceIn(12, 48) }
     suspend fun setWidgetWeatherAlign(v: WidgetAlign) = edit { it[Keys.W_WEATHER_ALIGN] = v.name }
     suspend fun setWidgetWeatherVAlign(v: WidgetVAlign) = edit { it[Keys.W_WEATHER_VALIGN] = v.name }
     suspend fun resetWidget() = edit { p ->
@@ -275,14 +315,18 @@ class SettingsRepository(private val context: Context) {
         p.remove(Keys.W_TITLE_ALIGN); p.remove(Keys.W_VALUES_ALIGN); p.remove(Keys.W_VALUES_VALIGN); p.remove(Keys.W_CLOCK_ALIGN); p.remove(Keys.W_TITLE_VALIGN); p.remove(Keys.W_CLOCK_VALIGN)
         p.remove(Keys.W_WEATHER_ALIGN); p.remove(Keys.W_WEATHER_VALIGN)
         p.remove(Keys.WIDGET_CLOCK); p.remove(Keys.WIDGET_DATES); p.remove(Keys.WIDGET_TITLE); p.remove(Keys.WIDGET_WEATHER); p.remove(Keys.WIDGET_NUMBERS)
-        p.remove(Keys.WIDGET_OPACITY); p.remove(Keys.WIDGET_CLOCK_SIZE); p.remove(Keys.WIDGET_DATE_SIZE); p.remove(Keys.WIDGET_VALUE_SIZE); p.remove(Keys.WIDGET_LABEL_SIZE); p.remove(Keys.WIDGET_TITLE_SIZE); p.remove(Keys.WIDGET_WEATHER_SIZE)
+        p.remove(Keys.WIDGET_OPACITY); p.remove(Keys.WIDGET_CLOCK_SIZE); p.remove(Keys.WIDGET_DATE_SIZE); p.remove(Keys.WIDGET_VALUE_SIZE); p.remove(Keys.WIDGET_LABEL_SIZE); p.remove(Keys.WIDGET_TITLE_SIZE); p.remove(Keys.WIDGET_WEATHER_SIZE); p.remove(Keys.WIDGET_WEATHER_ICON_SIZE); p.remove(Keys.WIDGET_FREE_PLACEMENT)
     }
     suspend fun setWidgetAutoPinned(v: Boolean) = edit { it[Keys.WIDGET_AUTO_PIN] = v }
     suspend fun setSecureScreen(v: Boolean) = edit { it[Keys.SECURE_SCREEN] = v }
     suspend fun setDigitStyle(v: DigitStyle) = edit { it[Keys.DIGIT_STYLE] = v.name }
     suspend fun setCardShine(v: Boolean) = edit { it[Keys.CARD_SHINE] = v }
     suspend fun setAppFontScale(v: Int) = edit { it[Keys.APP_FONT_SCALE] = v.coerceIn(85, 130) }
-    suspend fun setAmountsVisible(v: Boolean) = edit { it[Keys.AMOUNTS_VISIBLE] = v }
+    suspend fun setAmountsVisible(v: Boolean): Boolean {
+        edit { it[Keys.AMOUNTS_VISIBLE] = v }
+        return ir.kharjyar.app.widget.WidgetUpdater.updateNow(context)
+    }
+    suspend fun setShowHomeSummaryCard(v: Boolean) = edit { it[Keys.SHOW_HOME_SUMMARY_CARD] = v }
     suspend fun setBankFeePercent(v: Float) = edit { it[Keys.BANK_FEE_PERCENT] = v.coerceIn(0f,100f) }
     suspend fun setDashboardAccountOrder(ids: List<Long>) = edit { it[Keys.DASHBOARD_ACCOUNT_ORDER] = ids.joinToString(",") }
     suspend fun setVehicleOrder(ids: List<Long>) = edit { it[Keys.VEHICLE_ORDER] = ids.joinToString(",") }
@@ -297,6 +341,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetTitleOffsetY(v: Int) = edit { it[Keys.W_TITLE_OFFSET_Y] = v.coerceIn(-40, 40) }
     suspend fun setExperimentalAiEnabled(v: Boolean) = edit { it[Keys.EXPERIMENTAL_AI_ENABLED] = v }
     suspend fun setAiAutoRegisterEnabled(v: Boolean) = edit { it[Keys.AI_AUTO_REGISTER_ENABLED] = v }
+    suspend fun setCivicSmsWindowDays(v: Int) = edit { it[Keys.CIVIC_SMS_WINDOW_DAYS] = if (v in CIVIC_SMS_WINDOWS) v else 365 }
 
     /** تمام انتخاب‌های کاربر برای بازیابی کامل پس از نصب مجدد. */
     suspend fun exportForBackup(): Map<String, String> {
@@ -310,14 +355,15 @@ class SettingsRepository(private val context: Context) {
             "widget_opacity" to s.widgetOpacity.toString(), "widget_clock_size" to s.widgetClockSize.toString(), "widget_date_size" to s.widgetDateSize.toString(),
             "widget_value_size" to s.widgetValueSize.toString(), "widget_label_size" to s.widgetLabelSize.toString(), "widget_dates" to s.widgetShowDates.toString(),
             "widget_title" to s.widgetShowTitle.toString(), "widget_weather" to s.widgetShowWeather.toString(), "widget_palette" to s.widgetPalette.name,
-            "widget_title_size" to s.widgetTitleSize.toString(), "widget_weather_size" to s.widgetWeatherSize.toString(),
+            "widget_title_size" to s.widgetTitleSize.toString(), "widget_weather_size" to s.widgetWeatherSize.toString(), "widget_weather_icon_size" to s.widgetWeatherIconSize.toString(), "widget_free_placement" to (s.widgetFreePlacement ?: ""),
             "w_weather_align" to s.widgetWeatherAlign.name, "w_weather_valign" to s.widgetWeatherVAlign.name, "widget_auto_pin" to s.widgetAutoPinned.toString(),
             "secure_screen" to s.secureScreen.toString(), "digit_style" to s.digitStyle.name, "card_shine" to s.cardShine.toString(),
-            "app_font_scale" to s.appFontScale.toString(), "amounts_visible" to s.amountsVisible.toString(), "bank_fee_percent" to s.bankFeePercent.toString(),
+            "app_font_scale" to s.appFontScale.toString(), "amounts_visible" to s.amountsVisible.toString(), "show_home_summary_card" to s.showHomeSummaryCard.toString(), "bank_fee_percent" to s.bankFeePercent.toString(),
             "dashboard_account_order" to s.dashboardAccountOrder.joinToString(","), "vehicle_order" to s.vehicleOrder.joinToString(","), "w_title_align" to s.widgetTitleAlign.name, "w_values_align" to s.widgetValuesAlign.name, "w_values_valign" to s.widgetValuesVAlign.name, "w_clock_align" to s.widgetClockAlign.name,
             "w_title_valign" to s.widgetTitleVAlign.name, "w_clock_valign" to s.widgetClockVAlign.name, "w_dates_below" to s.widgetDatesBelowClock.toString(),
             "w_clock_offset_y" to s.widgetClockOffsetY.toString(), "w_title_offset_y" to s.widgetTitleOffsetY.toString(),
-            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context)
+            "category_budgets" to encodeCategoryBudgets(s.categoryBudgets), "home_shortcuts" to s.homeShortcuts.joinToString(","),
+            "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context), "weather_province" to (ir.kharjyar.app.weather.WeatherService.province(context) ?: ""), "civic_sms_window_days" to s.civicSmsWindowDays.toString()
         )
     }
 
@@ -336,16 +382,23 @@ class SettingsRepository(private val context: Context) {
             else if (map.containsKey("default_account_id")) p.remove(Keys.DEFAULT_ACCOUNT)
             bool("widget_clock",Keys.WIDGET_CLOCK); int("widget_opacity",Keys.WIDGET_OPACITY,0..100); int("widget_clock_size",Keys.WIDGET_CLOCK_SIZE,18..72)
             int("widget_date_size",Keys.WIDGET_DATE_SIZE,8..28); int("widget_value_size",Keys.WIDGET_VALUE_SIZE,9..30); int("widget_label_size",Keys.WIDGET_LABEL_SIZE,7..22)
+            map["widget_free_placement"]?.let { raw ->
+                val placement = ir.kharjyar.app.widget.FreeWidgetPlacement.decode(raw)
+                if (placement == null) p.remove(Keys.WIDGET_FREE_PLACEMENT) else p[Keys.WIDGET_FREE_PLACEMENT] = placement.encode()
+            }
             bool("widget_dates",Keys.WIDGET_DATES); bool("widget_title",Keys.WIDGET_TITLE); bool("widget_weather",Keys.WIDGET_WEATHER)
-            enum("widget_palette",Keys.WIDGET_PALETTE,Palette.entries.toTypedArray()); int("widget_title_size",Keys.WIDGET_TITLE_SIZE,9..30); int("widget_weather_size",Keys.WIDGET_WEATHER_SIZE,8..28)
+            enum("widget_palette",Keys.WIDGET_PALETTE,Palette.entries.toTypedArray()); int("widget_title_size",Keys.WIDGET_TITLE_SIZE,9..30); int("widget_weather_size",Keys.WIDGET_WEATHER_SIZE,8..28); int("widget_weather_icon_size",Keys.WIDGET_WEATHER_ICON_SIZE,12..48)
             enum("w_weather_align",Keys.W_WEATHER_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_weather_valign",Keys.W_WEATHER_VALIGN,WidgetVAlign.entries.toTypedArray())
             bool("widget_auto_pin",Keys.WIDGET_AUTO_PIN); bool("secure_screen",Keys.SECURE_SCREEN); enum("digit_style",Keys.DIGIT_STYLE,DigitStyle.entries.toTypedArray())
-            bool("card_shine",Keys.CARD_SHINE); int("app_font_scale",Keys.APP_FONT_SCALE,85..130); bool("amounts_visible",Keys.AMOUNTS_VISIBLE); float("bank_fee_percent",Keys.BANK_FEE_PERCENT,0f..100f)
+            map["home_shortcuts"]?.let { p[Keys.HOME_SHORTCUTS] = parseHomeShortcuts(it).joinToString(",") }
+            map["category_budgets"]?.let { p[Keys.CATEGORY_BUDGETS] = encodeCategoryBudgets(parseCategoryBudgets(it)) }
+            bool("card_shine",Keys.CARD_SHINE); int("app_font_scale",Keys.APP_FONT_SCALE,85..130); bool("amounts_visible",Keys.AMOUNTS_VISIBLE); bool("show_home_summary_card",Keys.SHOW_HOME_SUMMARY_CARD); float("bank_fee_percent",Keys.BANK_FEE_PERCENT,0f..100f)
             map["dashboard_account_order"]?.let { p[Keys.DASHBOARD_ACCOUNT_ORDER]=it }; map["vehicle_order"]?.let { p[Keys.VEHICLE_ORDER]=it }; enum("w_title_align",Keys.W_TITLE_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_align",Keys.W_VALUES_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_valign",Keys.W_VALUES_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_align",Keys.W_CLOCK_ALIGN,WidgetAlign.entries.toTypedArray())
             enum("w_title_valign",Keys.W_TITLE_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_valign",Keys.W_CLOCK_VALIGN,WidgetVAlign.entries.toTypedArray()); bool("w_dates_below",Keys.W_DATES_BELOW)
             int("w_clock_offset_y",Keys.W_CLOCK_OFFSET_Y,-40..40); int("w_title_offset_y",Keys.W_TITLE_OFFSET_Y,-40..40)
+            int("civic_sms_window_days",Keys.CIVIC_SMS_WINDOW_DAYS,0..365)
         }
-        map["weather_city"]?.takeIf { it.isNotBlank() }?.let { ir.kharjyar.app.weather.WeatherService.setCity(context, it) }
+        map["weather_city"]?.takeIf { it.isNotBlank() }?.let { ir.kharjyar.app.weather.WeatherService.setCity(context, it, map["weather_province"]?.takeIf { province -> province.isNotBlank() }) }
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
@@ -359,3 +412,19 @@ class SettingsRepository(private val context: Context) {
     private inline fun <reified T : Enum<T>> enumOf(name: String?, default: T): T =
         name?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 }
+
+internal fun parseCategoryBudgets(value: String): Map<Long, Long> = value.split(',').mapNotNull { entry ->
+    val parts = entry.split(':')
+    if (parts.size != 2) null else {
+        val id = parts[0].toLongOrNull()
+        val amount = parts[1].toLongOrNull()
+        if (id != null && id > 0 && amount != null && amount > 0) id to amount else null
+    }
+}.toMap()
+
+internal fun encodeCategoryBudgets(value: Map<Long, Long>): String = value.entries
+    .filter { it.key > 0 && it.value > 0 }.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+
+val DEFAULT_HOME_SHORTCUTS = listOf("manual", "manual/transfer", "checks", "review")
+    internal val HOME_SHORTCUT_OPTIONS = listOf("manual", "manual/transfer", "checks", "review", "financialCalendar", "globalSearch", "reports")
+internal fun parseHomeShortcuts(value: String): List<String> = value.split(',').filter { it in HOME_SHORTCUT_OPTIONS }.distinct()

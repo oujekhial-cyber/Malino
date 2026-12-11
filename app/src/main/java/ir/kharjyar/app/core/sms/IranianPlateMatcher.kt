@@ -52,4 +52,6 @@ object IranianPlateMatcher {
         .replace('ي','ی').replace('ى','ی').replace('ك','ک')
         .replace("ايران","ایران",ignoreCase=true)
         .filter{it != 'ـ' && (it.isDigit()||it in 'آ'..'ی'||it=='♿')}
+        // The plate editor stores the special letter as the word «الف».
+        .replace(Regex("(\\d{2})الف(?=\\d{3})"),"$1ا")
 }

@@ -52,18 +52,14 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
     fun dismissWithUndo(sms: SmsCandidateEntity) {
         scope.launch {
             val previousStatus = sms.status
-            viewModel.repo.smsDao.update(
-                sms.copy(status = SmsStatus.DISMISSED, updatedAt = System.currentTimeMillis())
-            )
+            val draftId = viewModel.repo.dismissSms(sms.id)
             val res = snackbar.showSnackbar(
                 message = "از این پیامک صرف‌نظر شد",
                 actionLabel = "بازگرداندن",
                 duration = SnackbarDuration.Short
             )
             if (res == SnackbarResult.ActionPerformed) {
-                viewModel.repo.smsDao.update(
-                    sms.copy(status = previousStatus, updatedAt = System.currentTimeMillis())
-                )
+                viewModel.repo.undoDismissSms(sms.id, previousStatus, draftId)
             }
         }
     }
@@ -79,7 +75,7 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
     ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Text(
-            "هیچ موردی بدون تأیید شما ثبت قطعی نمی‌شود.",
+            "پیامک‌های شناسایی‌شده می‌توانند در مانده برآوردی لحاظ شوند؛ ثبت قطعی و تکمیل جزئیات با تأیید شماست.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 12.dp)
@@ -104,6 +100,7 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
                             scope.launch {
                                 val tx = viewModel.repo.txDao.bySmsId(sms.id)
                                 if (tx != null) nav.navigate("tx/${tx.id}")
+                                else snackbar.showSnackbar("پیش‌نویس این پیامک پیدا نشد؛ ممکن است حذف شده باشد.")
                             }
                         } else {
                             // RAW: پردازش دوباره
@@ -134,24 +131,13 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 6.dp)
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                AssistChip(onClick = {}, label = { Text(label) })
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    if (sms.status == SmsStatus.DRAFT_READY) {
-                                        TextButton(onClick = open) { Text("ویرایش و تکمیل") }
-                                    }
-                                    // علامت‌گذاری فرستنده به‌عنوان تبلیغاتی:
-                                    // پیام‌های بعدی همین فرستنده خودکار نادیده گرفته می‌شوند
-                                    TextButton(onClick = { adSender = sms.sender }) {
-                                        Text("تبلیغاتی است")
-                                    }
-                                    TextButton(onClick = { dismissWithUndo(sms) }) { Text("صرف‌نظر") }
-                                }
-                            }
+                            ReviewSmsActions(
+                                label = label,
+                                hasDraft = sms.status == SmsStatus.DRAFT_READY,
+                                onOpen = open,
+                                onDismiss = { dismissWithUndo(sms) },
+                                onMarkAdvertising = { adSender = sms.sender }
+                            )
                         }
                     }
                     }
@@ -181,5 +167,24 @@ fun ReviewScreen(viewModel: AppViewModel, nav: NavHostController) {
             },
             dismissButton = { TextButton(onClick = { adSender = null }) { Text("انصراف") } }
         )
+    }
+}
+
+/** The status chip and edit action share the same handler; advertising is on its own row. */
+@Composable
+internal fun ReviewSmsActions(
+    label: String,
+    hasDraft: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onMarkAdvertising: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        AssistChip(onClick = onOpen, label = { Text(label) })
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (hasDraft) TextButton(onClick = onOpen) { Text("ویرایش و تکمیل") }
+            TextButton(onClick = onDismiss) { Text("صرف‌نظر") }
+        }
+        TextButton(onClick = onMarkAdvertising) { Text("تبلیغاتی است") }
     }
 }

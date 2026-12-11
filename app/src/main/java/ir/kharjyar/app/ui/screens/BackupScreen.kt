@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,10 +54,9 @@ import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.SkinCard
 import ir.kharjyar.app.ui.components.keepAboveKeyboard
-import ir.kharjyar.app.ui.components.showSavedMessage
+import ir.kharjyar.app.ui.components.GlassSnackbarHost
 import ir.kharjyar.app.ui.theme.LocalAppSkin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,17 +82,20 @@ fun BackupScreen(viewModel: AppViewModel) {
     var restorePassword by remember { mutableStateOf("") }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<BackupPayload?>(null) }
+    var verifyOnly by remember { mutableStateOf(false) }
+    var verifiedBackup by remember { mutableStateOf<BackupPayload?>(null) }
     /** بازیابی جایگزینی که منتظر ذخیره بکاپ ایمنی از اطلاعات فعلی است. */
     var safetyBackupPayload by remember { mutableStateOf<BackupPayload?>(null) }
 
     var message by remember { mutableStateOf<String?>(null) }
-    var isError by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     var busy by remember { mutableStateOf(false) }
 
-    // پیام نتیجه هر عملیات فقط چهار ثانیه نمایش داده می‌شود.
+    // Use the same transient glass notification as the dashboard, visible regardless of scroll.
     LaunchedEffect(message) {
         val shown = message ?: return@LaunchedEffect
-        delay(4_000)
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(shown, duration = SnackbarDuration.Short)
         if (message == shown) message = null
     }
 
@@ -105,13 +109,14 @@ fun BackupScreen(viewModel: AppViewModel) {
                     val pwd = if (encrypt) password.toCharArray() else null
                     val bytes = withContext(Dispatchers.Default) { manager.createBackup(pwd) }
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(bytes) }
                     }
+                    context.getSharedPreferences("backup_reminder", android.content.Context.MODE_PRIVATE).edit()
+                        .putLong("last_backup", System.currentTimeMillis()).apply()
                     message = if (encrypt) "بکاپ رمزدار ذخیره شد." else "بکاپ بدون رمز ذخیره شد."
-                    isError = false
                     password = ""; passwordRepeat = ""
                 } catch (e: Exception) {
-                    message = "خطا در ساخت بکاپ"; isError = true
+                    message = "خطا در ساخت بکاپ"
                 } finally { busy = false }
             }
         }
@@ -134,11 +139,9 @@ fun BackupScreen(viewModel: AppViewModel) {
                 }
                 manager.restore(payload)
                 message = "از اطلاعات قبلی بکاپ گرفته شد و بازیابی جایگزین با موفقیت انجام شد."
-                isError = false
                 pendingRestore = null
             } catch (_: Exception) {
                 message = "بکاپ ایمنی یا بازیابی کامل نشد؛ عملیات متوقف شد."
-                isError = true
             } finally {
                 busy = false
                 safetyBackupPayload = null
@@ -166,20 +169,21 @@ fun BackupScreen(viewModel: AppViewModel) {
                         message = null
                     } else {
                         val payload = withContext(Dispatchers.Default) { manager.validate(bytes, null) }
-                        pendingRestore = payload
+                        if (verifyOnly) verifiedBackup = payload else pendingRestore = payload
                         message = null
                     }
                 } catch (e: BackupCrypto.BackupFormatException) {
-                    message = e.message ?: "فایل نامعتبر"; isError = true
+                    message = e.message ?: "فایل نامعتبر"
                 } catch (e: Exception) {
-                    message = "خواندن فایل ممکن نشد. داده فعلی تغییری نکرد."; isError = true
+                    message = "خواندن فایل ممکن نشد. داده فعلی تغییری نکرد."
                 } finally { busy = false }
             }
         }
     }
 
+    Box(Modifier.fillMaxSize().imePadding()) {
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SkinCard(modifier = Modifier.fillMaxWidth()) {
@@ -193,6 +197,13 @@ fun BackupScreen(viewModel: AppViewModel) {
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = skin.onBackdrop.copy(alpha = 0.9f)
+            )
+        }
+
+        SkinCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "راهنمای انتقال به گوشی دیگر: ۱. یک بکاپ رمزدار بسازید و فایل را در محلی خارج از گوشی نگه دارید. ۲. در گوشی جدید برنامه را نصب و فایل را منتقل کنید. ۳. در همین بخش «بازیابی»، فایل و رمز را انتخاب کنید و پس از بررسی، بازیابی را تأیید کنید. ۴. مجوزها را دوباره فعال و داده‌ها و تصاویر را بررسی کنید. تا تأیید کامل، فایل و گوشی قبلی را نگه دارید. بکاپ آنلاین هنوز فعال نیست.",
+                modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = skin.onBackdrop
             )
         }
 
@@ -228,7 +239,7 @@ fun BackupScreen(viewModel: AppViewModel) {
                     androidx.compose.material3.Icon(Icons.Filled.Lock, null, tint = skin.accent, modifier = Modifier.size(20.dp))
                 }
                 Button(
-                    onClick = { message = "به زودی افزوده خواهد شد"; isError = false; showSavedMessage(context, "به زودی افزوده خواهد شد") },
+                    onClick = { message = "به زودی افزوده خواهد شد" },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(15.dp)
                 ) {
@@ -281,8 +292,8 @@ fun BackupScreen(viewModel: AppViewModel) {
                     enabled = !busy,
                     onClick = {
                         when {
-                            encrypt && password.length < 6 -> { message = "رمز حداقل ۶ کاراکتر باشد"; isError = true }
-                            encrypt && password != passwordRepeat -> { message = "تکرار رمز یکسان نیست"; isError = true }
+                            encrypt && password.length < 6 -> { message = "رمز حداقل ۶ کاراکتر باشد" }
+                            encrypt && password != passwordRepeat -> { message = "تکرار رمز یکسان نیست" }
                             else -> {
                                 message = null
                                 val date = ir.kharjyar.app.core.date.PersianDate.today()
@@ -308,16 +319,19 @@ fun BackupScreen(viewModel: AppViewModel) {
                 )
                 OutlinedButton(
                     enabled = !busy,
-                    onClick = { openBackup.launch(arrayOf("*/*")) },
+                    onClick = { verifyOnly = false; openBackup.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("انتخاب فایل بکاپ") }
+                ) { Text("انتخاب فایل بکاپ برای بازیابی") }
+                OutlinedButton(enabled = !busy, onClick = { verifyOnly = true; openBackup.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("آزمایش فایل بکاپ بدون بازیابی")
+                }
+                Text("این آزمایش رمز و ساختار فایل را بررسی می‌کند؛ جایگزین آزمایش بازیابی روی گوشی دیگر نیست.", style = MaterialTheme.typography.bodySmall)
             }
         }
 
-        message?.let {
-            Text(it, color = if (isError) MaterialTheme.colorScheme.error else skin.accent)
-        }
         Spacer(Modifier.height(90.dp))
+    }
+    GlassSnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
     }
 
     // ---------- مرحله ۲: پرسیدن رمز فقط برای فایل رمزدار ----------
@@ -353,7 +367,7 @@ fun BackupScreen(viewModel: AppViewModel) {
                                 val payload = withContext(Dispatchers.Default) {
                                     manager.validate(bytes, restorePassword.toCharArray())
                                 }
-                                pendingRestore = payload
+                                if (verifyOnly) verifiedBackup = payload else pendingRestore = payload
                                 pendingBytes = null
                                 restorePassword = ""
                             } catch (e: BackupCrypto.WrongPasswordOrCorruptException) {
@@ -368,6 +382,15 @@ fun BackupScreen(viewModel: AppViewModel) {
             dismissButton = {
                 TextButton(onClick = { pendingBytes = null; restorePassword = "" }) { Text("انصراف") }
             }
+        )
+    }
+
+    verifiedBackup?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { verifiedBackup = null },
+            title = { Text("نتیجه آزمایش بکاپ") },
+            text = { Text("فایل باز و ساختار آن خوانده شد. حساب‌ها: ${Digits.toPersian(payload.accounts.size.toString())}، تراکنش‌ها: ${Digits.toPersian(payload.transactions.size.toString())}. هیچ داده‌ای بازیابی یا تغییر داده نشد. برای اطمینان کامل، بازیابی را نیز روی دستگاه آزمایشی بررسی کنید.") },
+            confirmButton = { TextButton(onClick = { verifiedBackup = null }) { Text("متوجه شدم") } }
         )
     }
 
@@ -398,11 +421,9 @@ fun BackupScreen(viewModel: AppViewModel) {
                             try {
                                 manager.restore(payload)
                                 message = "اطلاعات موجود حذف شد و بکاپ با موفقیت بازیابی شد."
-                                isError = false
-                            } catch (_: Exception) {
+                                        } catch (_: Exception) {
                                 message = "بازیابی انجام نشد؛ اطلاعات موجود بدون تغییر باقی ماند."
-                                isError = true
-                            } finally {
+                                            } finally {
                                 busy = false
                                 pendingRestore = null
                             }
@@ -420,11 +441,9 @@ fun BackupScreen(viewModel: AppViewModel) {
                                 val report = manager.merge(payload)
                                 message = "اطلاعات بکاپ با اطلاعات موجود ادغام شد." +
                                     if (report.mergedDuplicates > 0) " ${Digits.toPersian(report.mergedDuplicates.toString())} پیامک تکراری نادیده گرفته شد." else ""
-                                isError = false
-                            } catch (_: Exception) {
+                                        } catch (_: Exception) {
                                 message = "ادغام اطلاعات ناموفق بود؛ اطلاعات فعلی تغییر نکرد."
-                                isError = true
-                            } finally {
+                                            } finally {
                                 busy = false
                                 pendingRestore = null
                             }

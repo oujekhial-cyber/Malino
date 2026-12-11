@@ -20,6 +20,7 @@ object BankBalanceRefreshService {
    var scanned=0
    while(c.moveToNext()&&scanned++<500){
     val id=c.getLong(0);val sender=c.getString(1).orEmpty();val body=c.getString(2).orEmpty();val sent=c.getLong(3)
+    if(SmsClassifier.isOtp(body))continue
     val senderOk=AccountMatcher.normalizeSender(sender) in bankMappings || BankSenderResolver.bankName(sender)?.let{BankSenderResolver.sameBank(account.bankName,it)}==true || Digits.normalizeForMatch(body).contains(Digits.normalizeForMatch(account.bankName))
     if(!senderOk)continue
     // A unique explicit 4–6 digit/card/account/IBAN fragment is mandatory, even when sender is known.

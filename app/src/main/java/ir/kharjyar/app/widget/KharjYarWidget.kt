@@ -56,6 +56,18 @@ import java.util.Locale
  */
 data class WidgetLine(val label: String, val value: String, val income: Boolean? = null)
 
+/** RemoteViews cannot resize a TextView's compound drawable independently of its text. */
+internal fun weatherIconBitmap(context: Context, drawableId: Int, sizeDp: Int): Bitmap {
+    val metrics = context.resources.displayMetrics
+    val pixels = (sizeDp.coerceIn(12, 48) * metrics.density).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+    bitmap.density = metrics.densityDpi
+    val drawable = requireNotNull(androidx.core.content.ContextCompat.getDrawable(context, drawableId)).mutate()
+    drawable.setBounds(0, 0, pixels, pixels)
+    drawable.draw(Canvas(bitmap))
+    return bitmap
+}
+
 object WidgetRenderer {
 
     /**
@@ -79,14 +91,15 @@ object WidgetRenderer {
         }
 
     /** ساخت نمای کامل ویجت بر اساس تنظیمات کاربر. */
-    suspend fun build(context: Context): RemoteViews {
+    suspend fun build(context: Context, widthDp: Float = 250f, heightDp: Float = 110f): RemoteViews {
         val app = context.applicationContext as KharjYarApp
         val settings = app.settings.current()
         val skin = skinOf(settings.widgetPalette)
-        val weather = ir.kharjyar.app.weather.WeatherService.refresh(context)
+        // Weather is refreshed by WeatherWidgetWorker; rendering privacy changes must not wait on network.
+        val weather = ir.kharjyar.app.weather.WeatherService.cached(context)
 
         val hideNumbers = settings.appLockEnabled && !settings.widgetShowNumbersWhenLocked
-        val showNumbers = settings.widgetShowNumbers && !hideNumbers
+        val showNumbers = widgetAmountsVisible(settings.amountsVisible, settings.widgetShowNumbers, hideNumbers)
 
         // ---------- داده‌ها ----------
         val today = PersianDate.today()
@@ -135,7 +148,8 @@ object WidgetRenderer {
             "امروز ${today.dayOfWeekName()} ${Digits.toPersian(today.day.toString())} ${today.monthName()}"
 
         // ---------- ساخت نما ----------
-        val layoutRes = when (settings.widgetLayout) {
+        val freePlacement = FreeWidgetPlacement.decode(settings.widgetFreePlacement)
+        val layoutRes = if (freePlacement != null) R.layout.w_free else when (settings.widgetLayout) {
             WidgetLayout.ROYAL -> R.layout.w_royal
             WidgetLayout.MINIMAL -> R.layout.w_minimal
             WidgetLayout.PANELS, WidgetLayout.STACKED -> R.layout.w_panels
@@ -145,7 +159,7 @@ object WidgetRenderer {
 
         applyBackground(context, views, skin, settings.widgetOpacity, settings.widgetLayout)
         applyColors(views, skin, settings.widgetLayout)
-        applyRowIcons(views, lines, skin)
+        applyRowIcons(views, lines, skin, freePlacement != null)
         applyTexts(views, lines, persianDate, showNumbers, hideNumbers)
         views.setTextViewText(R.id.w_title, "خرج‌یار")
         views.setTextViewText(R.id.w_weather, weather?.let { "${it.city}  ${it.temperature}" } ?: "")
@@ -158,11 +172,74 @@ object WidgetRenderer {
             weather != null && weather.code in 95..99 -> R.drawable.weather_storm
             else -> R.drawable.weather_cloud
         }
-        views.setTextViewCompoundDrawables(R.id.w_weather, 0, 0, 0, weatherIcon)
+        views.setImageViewBitmap(R.id.w_weather_icon, weatherIconBitmap(context, weatherIcon, settings.widgetWeatherIconSize))
         applyOptions(views, settings)
+        applyRowIconSizes(views, settings, freePlacement != null)
+        if (freePlacement != null) {
+            applyFreePlacement(context, views, freePlacement, widthDp, heightDp)
+            applyFreeClickTargets(context, views)
+        }
         applyClickTargets(context, views)
 
         return views
+    }
+
+    private val freePartIds = mapOf(FreeWidgetPart.TITLE to R.id.w_app_area, FreeWidgetPart.CLOCK to R.id.w_clock_area,
+        FreeWidgetPart.DATES to R.id.w_dates_area, FreeWidgetPart.WEATHER to R.id.w_weather_group,
+        FreeWidgetPart.VALUES to R.id.w_row_1, FreeWidgetPart.VALUE2 to R.id.w_row_2,
+        FreeWidgetPart.VALUE3 to R.id.w_row_3, FreeWidgetPart.REFRESH to R.id.w_refresh)
+
+    /** Measure the actual RemoteViews content before placing it, including current values and font scale. */
+    internal suspend fun applyFreePlacement(context: Context, views: RemoteViews, placement: FreeWidgetPlacement, widthDp: Float, heightDp: Float) {
+        val w = widthDp.coerceIn(100f, 1000f); val h = heightDp.coerceIn(60f, 1000f)
+        val sizes = kotlinx.coroutines.withContext(Dispatchers.Main) {
+            val parent = android.widget.FrameLayout(context)
+            val inflated = views.apply(context, parent)
+            val density = context.resources.displayMetrics.density
+            val widthPx = (w * density).toInt().coerceAtLeast(1)
+            val heightPx = (h * density).toInt().coerceAtLeast(1)
+            inflated.measure(android.view.View.MeasureSpec.makeMeasureSpec(widthPx, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(heightPx, android.view.View.MeasureSpec.EXACTLY))
+            freePartIds.mapNotNull { (part, id) ->
+                val view = inflated.findViewById<android.view.View>(id)
+                if (view == null || view.visibility == android.view.View.GONE || view.measuredWidth == 0 || view.measuredHeight == 0) null
+                else part to FreeSize((view.measuredWidth + 2f) / widthPx, (view.measuredHeight + 2f) / heightPx)
+            }.toMap()
+        }
+        val fitted = placement.fit(sizes)
+        if (fitted == null) {
+            // Do not draw overlapping financial figures when the launcher is too small.
+            freePartIds.values.forEach { views.setViewVisibility(it, android.view.View.GONE) }
+            views.setViewVisibility(R.id.w_too_small, android.view.View.VISIBLE)
+            return
+        }
+        views.setViewVisibility(R.id.w_too_small, android.view.View.GONE)
+        for ((part, id) in freePartIds) {
+            val point = fitted.points.getValue(part)
+            views.setViewLayoutMargin(id, RemoteViews.MARGIN_LEFT, w * point.x, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutMargin(id, RemoteViews.MARGIN_TOP, h * point.y, TypedValue.COMPLEX_UNIT_DIP)
+        }
+    }
+
+    private fun applyFreeClickTargets(context: Context, views: RemoteViews) {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(context, REQ_APP, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        listOf(R.id.w_dates_area, R.id.w_row_1, R.id.w_row_2, R.id.w_row_3, R.id.w_weather_group, R.id.w_too_small).forEach { views.setOnClickPendingIntent(it, pending) }
+    }
+
+    /** Keep each financial icon in proportion to the larger of its label and amount. */
+    private fun applyRowIconSizes(views: RemoteViews, settings: ir.kharjyar.app.data.prefs.AppSettings, free: Boolean) {
+        val size = maxOf(settings.widgetLabelSize, settings.widgetValueSize).toFloat()
+        val boxes = if (free) listOf(R.id.w_icon_box_1, R.id.w_icon_box_2, R.id.w_icon_box_3) else listOf(R.id.w_icon_box_1, R.id.w_icon_box_2)
+        val icons = if (free) listOf(R.id.w_icon_1, R.id.w_icon_2, R.id.w_icon_3) else listOf(R.id.w_icon_1, R.id.w_icon_2)
+        boxes.forEach { id ->
+            views.setViewLayoutWidth(id, size * 1.5f, TypedValue.COMPLEX_UNIT_SP)
+            views.setViewLayoutHeight(id, size * 1.5f, TypedValue.COMPLEX_UNIT_SP)
+        }
+        icons.forEach { id ->
+            views.setViewLayoutWidth(id, size, TypedValue.COMPLEX_UNIT_SP)
+            views.setViewLayoutHeight(id, size, TypedValue.COMPLEX_UNIT_SP)
+        }
     }
 
     /**
@@ -272,8 +349,8 @@ object WidgetRenderer {
      * آیکون هر ردیف بر اساس واریز/برداشت بودن همان ردیف.
      * قالب‌ها فقط برای دو ردیف اول آیکون دارند.
      */
-    private fun applyRowIcons(views: RemoteViews, lines: List<WidgetLine>, skin: AppSkin) {
-        val iconIds = listOf(R.id.w_icon_1, R.id.w_icon_2)
+    private fun applyRowIcons(views: RemoteViews, lines: List<WidgetLine>, skin: AppSkin, free: Boolean) {
+        val iconIds = if (free) listOf(R.id.w_icon_1, R.id.w_icon_2, R.id.w_icon_3) else listOf(R.id.w_icon_1, R.id.w_icon_2)
         iconIds.forEachIndexed { i, id ->
             when (lines.getOrNull(i)?.income) {
                 true -> {
@@ -304,7 +381,7 @@ object WidgetRenderer {
         views.setViewVisibility(R.id.w_clock, if (settings.widgetShowClock) visible else gone)
         views.setViewVisibility(R.id.w_jalali, if (settings.widgetShowDates) visible else gone)
         views.setViewVisibility(R.id.w_gregorian, if (settings.widgetShowDates) visible else gone)
-        views.setViewVisibility(R.id.w_weather, if (settings.widgetShowDates) visible else gone)
+        views.setViewVisibility(R.id.w_weather_group, if (settings.widgetShowDates) visible else gone)
 
         fun gravity(h: ir.kharjyar.app.data.prefs.WidgetAlign, v: ir.kharjyar.app.data.prefs.WidgetVAlign): Int {
             val horizontal = when (h) { ir.kharjyar.app.data.prefs.WidgetAlign.START -> android.view.Gravity.START; ir.kharjyar.app.data.prefs.WidgetAlign.CENTER -> android.view.Gravity.CENTER_HORIZONTAL; ir.kharjyar.app.data.prefs.WidgetAlign.END -> android.view.Gravity.END }
@@ -322,8 +399,8 @@ object WidgetRenderer {
         listOf(R.id.w_clock, R.id.w_jalali, R.id.w_gregorian).forEach {
             views.setInt(it, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
         }
-        views.setInt(R.id.w_weather, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
-        views.setViewPadding(R.id.w_weather, 0, 0, 0, 0)
+        views.setInt(R.id.w_weather_group, "setGravity", gravity(settings.widgetClockAlign, settings.widgetClockVAlign))
+        views.setViewPadding(R.id.w_weather_group, 0, 0, 0, 0)
 
         val sp = TypedValue.COMPLEX_UNIT_SP
         views.setTextViewTextSize(R.id.w_title, sp, settings.widgetTitleSize.toFloat())
@@ -472,19 +549,15 @@ class KharjYarWidgetReceiver : AppWidgetProvider() {
     ) {
         if (ids.isEmpty()) return
         val appContext = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            val views = runCatching { WidgetRenderer.build(appContext) }
-                .getOrElse {
-                    // اگر رسم کامل به هر دلیلی شکست بخورد، نمای ساده جایگزین می‌شود
-                    // تا لانچر «can't load widget» نشان ندهد.
-                    WidgetRenderer.buildFallback(appContext)
-                }
-            runCatching { ids.forEach { manager.updateAppWidget(it, views) } }
-        }
+        CoroutineScope(Dispatchers.IO).launch { WidgetUpdater.updateNow(appContext) }
     }
 }
 
+internal fun widgetAmountsVisible(amountsVisible: Boolean, widgetShowNumbers: Boolean, hideNumbers: Boolean): Boolean =
+    amountsVisible && widgetShowNumbers && !hideNumbers
+
 object WidgetUpdater {
+    private val renderMutex = kotlinx.coroutines.sync.Mutex()
 
     private const val REQ_MIDNIGHT = 2001
     private const val WEATHER_WORK = "widget-weather-refresh"
@@ -561,17 +634,28 @@ object WidgetUpdater {
 
     /** رسم فوری و قابل انتظار؛ دکمه ذخیره تا پایان اعمال واقعی ویجت منتظر می‌ماند. */
     suspend fun updateNow(context: Context): Boolean = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        renderMutex.lock()
+        try {
         val appContext = context.applicationContext
         runCatching {
             val manager = AppWidgetManager.getInstance(appContext)
             val ids = manager.getAppWidgetIds(ComponentName(appContext, KharjYarWidgetReceiver::class.java))
             if (ids.isNotEmpty()) {
-                val views = runCatching { WidgetRenderer.build(appContext) }
-                    .getOrElse { WidgetRenderer.buildFallback(appContext) }
-                ids.forEach { manager.updateAppWidget(it, views) }
+                ids.forEach { id ->
+                    val options = manager.getAppWidgetOptions(id)
+                    val landscape = appContext.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    val widthKey = if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
+                    val heightKey = if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT
+                    val width = options.getInt(widthKey, 250).takeIf { it > 0 } ?: 250
+                    val height = options.getInt(heightKey, 110).takeIf { it > 0 } ?: 110
+                    val views = runCatching { WidgetRenderer.build(appContext, width.toFloat(), height.toFloat()) }
+                        .getOrElse { WidgetRenderer.buildFallback(appContext) }
+                    manager.updateAppWidget(id, views)
+                }
             }
             true
         }.getOrDefault(false)
+        } finally { renderMutex.unlock() }
     }
 
     /** به‌روزرسانی همه نمونه‌های ویجت پس از تغییر داده یا تنظیمات. */

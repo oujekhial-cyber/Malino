@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+      تحویل پیامک در پس‌زمینه: بدون معافیت از بهینه‌سازی باتری، رام‌های
+      تهاجمی (MIUI/EMUI/One UI) پروسه را می‌کُشند و SmsReceiver اجرا نمی‌شود.
+      درخواست فقط یک بار و با دیالوگ سیستمی انجام می‌شود.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -14,10 +20,12 @@
       مجوز در همان لحظه استفاده گرفته می‌شود و برنامه بدون آن هم کامل کار می‌کند.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- فقط پس از درخواست کاربر برای تشخیص گفتار زنده -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
-    <!-- اینترنت فقط برای دریافت دمای موقعیت گوشی از سرویس هواشناسی استفاده می‌شود. -->
+    <!-- اینترنت برای هواشناسی و قابلیت‌های آنلاین اختیاری استفاده می‌شود. -->
 
     <!--
       از اندروید ۱۱ دیدِ برنامه‌ها محدود است؛ بدون این بخش resolveActivity
@@ -25,13 +33,15 @@
     -->
     <!--
       برای تشخیص اینکه گوشی برنامه «تبدیل گفتار به متن» دارد یا نه.
-      خودِ ضبط صدا توسط همان برنامه سیستمی انجام می‌شود، بنابراین خرج‌یار
-      به مجوز RECORD_AUDIO نیاز ندارد و همچنان بدون مجوز اینترنت کار می‌کند.
+      سرویس تشخیص گفتار ممکن است برای پردازش از اینترنت استفاده کند.
+      دسترسی میکروفون فقط هنگام استفاده از ورودی صوتی درخواست می‌شود.
     -->
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application
@@ -42,8 +52,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/app_launcher_selected"
+        android:roundIcon="@drawable/app_launcher_selected"
         android:label="@string/app_label"
         android:supportsRtl="true"
         android:theme="@style/Theme.KharjYar"
@@ -75,6 +85,8 @@
 
         <receiver
             android:name=".widget.KharjYarWidgetReceiver"
+            android:label="@string/widget_name"
+            android:icon="@drawable/app_launcher_selected"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
