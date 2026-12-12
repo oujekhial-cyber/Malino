@@ -23,6 +23,7 @@ class FinancialReviewPolicyTest {
         assertFalse(transactionReady(complete.copy(accountId = null)))
         assertFalse(transactionReady(complete.copy(categoryId = null)))
         assertFalse(transactionReady(complete.copy(dateExplicit = false)))
+        assertTrue(transactionReady(complete.copy(dateExplicit = false, dateAssumedToday = true)))
         assertFalse(transactionReady(complete.copy(warnings = listOf("نوع تراکنش مشخص نبود"))))
     }
     @Test fun ownTransferNeedsDistinctDestination() {

@@ -1,5 +1,7 @@
 package ir.kharjyar.app.ui.screens
 
+import ir.kharjyar.app.core.nlp.SmartVoiceFollowUp
+import ir.kharjyar.app.core.nlp.MissingVoiceField
 import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import ir.kharjyar.app.ui.components.PulsingVoiceButton
 import ir.kharjyar.app.ui.components.rememberVoiceAnswerSpeaker
@@ -58,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,7 +128,7 @@ private fun financialActionLabel(action: String): String = when (action) {
     else -> "فرمان مالی"
 }
 
-internal fun transactionReady(p: ParsedTransaction): Boolean = p.isComplete && p.dateExplicit &&
+internal fun transactionReady(p: ParsedTransaction): Boolean = p.isComplete && (p.dateExplicit || p.dateAssumedToday) &&
     (p.nature == ir.kharjyar.app.data.db.TxNature.TRANSFER || p.categoryId != null) &&
     p.warnings.none { it.contains("نوع تراکنش") || it.contains("مقصد انتقال مشخص نشد") } &&
     (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER || p.direction == TxDirection.WITHDRAW) &&
@@ -183,7 +186,26 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
+    var followUpField by remember { mutableStateOf<MissingVoiceField?>(null) }
+    var followUpPrompt by remember { mutableStateOf<String?>(null) }
+    var followUpSequence by remember { mutableIntStateOf(0) }
     var showVoice by remember { mutableStateOf(false) }
+    LaunchedEffect(followUpSequence) {
+        val field = followUpField ?: return@LaunchedEffect
+        val sequence = followUpSequence
+        followUpPrompt = SmartVoiceFollowUp.question(field)
+        answerSpeaker.speak(followUpPrompt.orEmpty()) {
+            if (followUpField == field && followUpSequence == sequence) showVoice = true
+        }
+    }
+    fun startFollowUp(p: ParsedTransaction): Boolean {
+        val field = SmartVoiceFollowUp.next(p) ?: return false
+        followUpField = field
+        showTransactionReview = false
+        showAccountPicker = false
+        followUpSequence++
+        return true
+    }
     var selectedVoiceEngine by remember { mutableStateOf<VoiceEngine?>(null) }
     var voiceEngineSaving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -213,14 +235,30 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     if (showVoice && selectedVoiceEngine != null) VoiceCaptureDialog(
         onResult = { spoken ->
             showVoice = false
-            input = sanitizeSpeechText(spoken)
-            parsed = null; showAccountPicker = false; showTransactionReview = false
-            voiceError = null
-            analyzeSpokenCommand = true
+            val field = followUpField
+            val draft = parsed
+            if (field != null && draft != null) {
+                val updated = SmartVoiceFollowUp.apply(draft, field, sanitizeSpeechText(spoken),
+                    activeAccounts.map { ParserAccount(it.id, it.title, it.bankName) },
+                    categories.filterNot { it.archived }.map { ParserCategory(it.id, it.name) }, settings.moneyUnit)
+                if (updated == null) { followUpSequence++ }
+                else {
+                    parsed = updated
+                    followUpField = null
+                    followUpPrompt = null
+                    if (!startFollowUp(updated)) showTransactionReview = true
+                }
+            } else {
+                input = sanitizeSpeechText(spoken)
+                parsed = null; showAccountPicker = false; showTransactionReview = false
+                voiceError = null
+                analyzeSpokenCommand = true
+            }
         },
-        onDismiss = { showVoice = false },
-        onError = { message -> showVoice = false; voiceError = message },
-        startEngine = if (selectedVoiceEngine == VoiceEngine.SYSTEM) "system" else "vosk"
+        onDismiss = { showVoice = false; followUpField = null; followUpPrompt = null },
+        onError = { message -> showVoice = false; followUpField = null; followUpPrompt = null; voiceError = message },
+        startEngine = selectedVoiceEngine,
+        allowEngineSwitch = false
     )
 
     fun differentPalette(current:Palette):Palette {
@@ -490,8 +528,8 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         )
         parsed = result
         parsedOriginal = input
-        showTransactionReview = true
-        showAccountPicker = result.accountId == null && activeAccounts.isNotEmpty()
+        if (!spoken || !startFollowUp(result)) showTransactionReview = true
+        showAccountPicker = !spoken && result.accountId == null && activeAccounts.isNotEmpty()
         saved = false
     }
 
@@ -580,19 +618,17 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     val target = Digits.normalizeForMatch(draft.category)
                     val category = categories.firstOrNull { Digits.normalizeForMatch(it.name) == target }
                     val completed = local.copy(
-                        amountRial=draft.amountRial,
-                        direction=if(draft.direction=="deposit") TxDirection.DEPOSIT else TxDirection.WITHDRAW,
-                        nature=if(draft.direction=="deposit") ir.kharjyar.app.data.db.TxNature.INCOME else ir.kharjyar.app.data.db.TxNature.EXPENSE,
+                        // Keep locally verified financial slots; the online draft is not evidence
+                        // that an omitted amount or direction was actually spoken.
                         categoryId=category?.id ?: local.categoryId,
                         categoryName=category?.name ?: local.categoryName,
-                        description=draft.description.ifBlank { local.description },
-                        warnings=local.warnings.filterNot { it.contains("مبلغ") || it.contains("نوع تراکنش") }
+                        description=local.description.ifBlank { draft.description }
                     )
                     parsed=completed
                     parsedOriginal = requestText
-                    showTransactionReview = true
+                    if (!spoken || !startFollowUp(completed)) showTransactionReview = true
                     autoRegisterPending = false
-                    showAccountPicker=completed.accountId==null&&activeAccounts.isNotEmpty()
+                    showAccountPicker=!spoken && completed.accountId==null&&activeAccounts.isNotEmpty()
                 }.onFailure { aiError=it.message ?: "فرمان توسط سرویس هوش مصنوعی تشخیص داده نشد.";autoRegisterPending=false }
             aiLoading=false
         }
@@ -620,7 +656,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             if(p.nature==ir.kharjyar.app.data.db.TxNature.TRANSFER&&p.transferToOwn&&p.targetAccountId!=null) {
                 viewModel.repo.addInternalTransfer(accId,p.targetAccountId,amount,p.description,occurredAt)
             } else {
-                viewModel.repo.addManualTransaction(accId,amount,p.direction,p.nature,if(p.nature==ir.kharjyar.app.data.db.TxNature.TRANSFER)null else p.categoryId,p.description,occurredAt,if(p.nature==ir.kharjyar.app.data.db.TxNature.TRANSFER)"حساب شخص دیگر" else "")
+                viewModel.repo.addManualTransaction(accId,amount,p.direction,p.nature,if(p.nature==ir.kharjyar.app.data.db.TxNature.TRANSFER)null else p.categoryId,p.description,occurredAt,if(p.nature==ir.kharjyar.app.data.db.TxNature.TRANSFER)"حساب شخص دیگر" else p.counterparty)
             }
             saved=true;input="";parsed=null;autoRegisterPending=false
           } catch (e: CancellationException) { throw e }
@@ -715,7 +751,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                         }
                     }
                 }
-                Text("موتور گوشی ممکن است به اینترنت نیاز داشته باشد. تغییر موتور داخل پنجرهٔ شنود فقط برای همان نوبت است.",
+                Text("تیک کنار هر نام، موتور فعال را مشخص می‌کند. موتور گوشی ممکن است به اینترنت نیاز داشته باشد.",
                     style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.68f))
                 PulsingVoiceButton(enabled=selectedVoiceEngine != null && !voiceEngineSaving) { startVoice() }
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -757,6 +793,10 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         settingsResult?.let{Text(it,color=skin.incomeColor,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Bold)}
 
 
+        followUpPrompt?.let {
+            Text(it, style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { followUpField = null; followUpPrompt = null; showVoice = false }) { Text("انصراف از پرسش صوتی") }
+        }
         if(input.isBlank()&&parsed==null) {
             Text("برای شروع، یکی از نمونه‌ها را انتخاب کنید",style=MaterialTheme.typography.labelMedium,color=skin.onBackdrop.copy(alpha=.68f))
             listOf(
@@ -773,7 +813,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
 
         // ---------- نتیجه ----------
         parsed?.let { p ->
-            val hasMissing = p.amountRial==null || p.accountId==null || !p.dateExplicit ||
+            val hasMissing = p.amountRial==null || p.accountId==null || (!p.dateExplicit && !p.dateAssumedToday) ||
                 (p.nature!=ir.kharjyar.app.data.db.TxNature.TRANSFER && p.categoryId==null) ||
                 p.warnings.any{it.contains("نوع تراکنش")}
             if(hasMissing) Text("برای تکمیل ثبت به چند پاسخ نیاز دارم",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=skin.accent)
@@ -820,7 +860,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                 Text("این تراکنش مربوط به کدام دسته‌بندی است؟",style=MaterialTheme.typography.titleSmall,color=skin.accent)
                 ComboBox("دسته‌بندی",ir.kharjyar.app.core.category.categoriesByUsage(categories.filterNot{it.archived},transactions),null,{category->parsed=p.copy(categoryId=category.id,categoryName=category.name,warnings=p.warnings.filterNot{it.contains("دسته")})},labelOf={it.name})
             }
-            if (!p.dateExplicit) {
+            if (!p.dateExplicit && !p.dateAssumedToday) {
                 Text("تراکنش در چه تاریخی انجام شد؟",style=MaterialTheme.typography.titleSmall,color=skin.accent)
                 PersianDateField(p.date,{date->parsed=p.copy(date=date,dateExplicit=true)})
                 TextButton({parsed=p.copy(date=PersianDate.today(),dateExplicit=true)}){Text("امروز بود")}
@@ -828,7 +868,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { parsed = p.copy(amountRial = null) }, modifier = Modifier.weight(1f)) { Text("اصلاح مبلغ") }
                 TextButton(onClick = { parsed = p.copy(accountId = null, accountTitle = null); showAccountPicker = true }, modifier = Modifier.weight(1f)) { Text("تغییر حساب") }
-                TextButton(onClick = { parsed = p.copy(dateExplicit = false) }, modifier = Modifier.weight(1f)) { Text("تغییر تاریخ") }
+                TextButton(onClick = { parsed = p.copy(dateExplicit = false, dateAssumedToday = false) }, modifier = Modifier.weight(1f)) { Text("تغییر تاریخ") }
             }
             if (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -878,8 +918,9 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     if (p.transferToOwn) activeAccounts.firstOrNull { it.id == p.targetAccountId }?.bankName?.takeIf { it.isNotBlank() }?.let { Text("بانک حساب مقابل: $it") }
                 }
                 if (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER) Text("دسته‌بندی: ${p.categoryName ?: "انتخاب نشده"}")
-                Text("تاریخ: ${if (p.dateExplicit) "${p.date.year}/${p.date.month}/${p.date.day}" else "مشخص نشده"}")
+                Text("تاریخ: ${if (p.dateExplicit || p.dateAssumedToday) "${p.date.year}/${p.date.month}/${p.date.day}${if (p.dateAssumedToday) " (امروز، پیش‌فرض)" else ""}" else "مشخص نشده"}")
                 if (p.description.isNotBlank()) Text("شرح: ${p.description}")
+                if (p.counterparty.isNotBlank()) Text("فروشگاه: ${p.counterparty}")
                 p.warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (!ready) Text("اطلاعات ناقص است؛ پس از بستن پنجره آن را تکمیل کنید.", style = MaterialTheme.typography.bodySmall)
             } },

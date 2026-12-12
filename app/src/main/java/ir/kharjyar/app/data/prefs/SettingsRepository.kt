@@ -201,7 +201,8 @@ class SettingsRepository(private val context: Context) {
         val W_TITLE_OFFSET_Y = intPreferencesKey("w_title_offset_y")
         val EXPERIMENTAL_AI_ENABLED = booleanPreferencesKey("experimental_ai_enabled")
         val AI_AUTO_REGISTER_ENABLED = booleanPreferencesKey("ai_auto_register_enabled")
-        val COMMAND_VOICE_ENGINE = stringPreferencesKey("command_voice_engine")
+        // Reset the ambiguous first-version selection once; subsequent choices persist normally.
+        val COMMAND_VOICE_ENGINE = stringPreferencesKey("command_voice_engine_v2")
         val CIVIC_SMS_WINDOW_DAYS = intPreferencesKey("civic_sms_window_days")
     }
 

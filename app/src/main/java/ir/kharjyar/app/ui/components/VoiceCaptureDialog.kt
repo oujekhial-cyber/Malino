@@ -46,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import ir.kharjyar.app.data.prefs.VoiceEngine
 
 internal const val VOICE_SILENCE_TIMEOUT_MS = 5_000L
 
@@ -168,22 +169,28 @@ internal class VoiceRecognitionSession(
 }
 
 @Composable
-internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, startEngine: String? = null) {
+internal fun VoiceCaptureDialog(
+    onResult: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onError: (String) -> Unit,
+    startEngine: VoiceEngine? = null,
+    allowEngineSwitch: Boolean = true
+) {
     var engine by remember { mutableStateOf(startEngine) }
-    if (engine == null) {
-        AlertDialog(onDismissRequest = onDismiss, title = { Text("انتخاب روش تشخیص گفتار") },
+    when (engine) {
+        null -> AlertDialog(onDismissRequest = onDismiss, title = { Text("انتخاب روش تشخیص گفتار") },
             text = { Text("روش آفلاین Vosk آزمایشی است. موتور گوشی ممکن است به اینترنت نیاز داشته باشد.") },
-            confirmButton = { TextButton(onClick = { engine = "vosk" }) { Text("Vosk آفلاین") } },
-            dismissButton = { TextButton(onClick = { engine = "system" }) { Text("موتور گوشی") } })
-    } else if (engine == "vosk") {
-        VoskCaptureDialog(onResult, onDismiss, onError, onSwitchEngine = { engine = "system" })
-    } else {
-        SystemVoiceCaptureDialog(onResult, onDismiss, onError, onSwitchEngine = { engine = "vosk" })
+            confirmButton = { TextButton(onClick = { engine = VoiceEngine.VOSK }) { Text("Vosk آفلاین") } },
+            dismissButton = { TextButton(onClick = { engine = VoiceEngine.SYSTEM }) { Text("موتور گوشی") } })
+        VoiceEngine.VOSK -> VoskCaptureDialog(onResult, onDismiss, onError,
+            onSwitchEngine = if (allowEngineSwitch) ({ engine = VoiceEngine.SYSTEM }) else null)
+        VoiceEngine.SYSTEM -> SystemVoiceCaptureDialog(onResult, onDismiss, onError,
+            onSwitchEngine = if (allowEngineSwitch) ({ engine = VoiceEngine.VOSK }) else null)
     }
 }
 
 @Composable
-private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: () -> Unit) {
+private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: (() -> Unit)?) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResult by rememberUpdatedState(onResult)
@@ -207,7 +214,7 @@ private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -
         onDispose { lifecycle.removeObserver(observer); session.cancel() }
     }
     Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        VoiceListeningPanel(status = status, level = level, partialText = partialText, onSwitchEngine = { session.cancel(); onSwitchEngine() }, onClose = { session.cancel(); onDismiss() })
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, onSwitchEngine = onSwitchEngine?.let { switch -> { session.cancel(); switch() } }, onClose = { session.cancel(); onDismiss() })
     }
 }
 
@@ -236,7 +243,7 @@ internal fun VoiceListeningPanel(status: String, level: Float, partialText: Stri
             Spacer(Modifier.height(14.dp))
             Text(status, color = skin.onBackdrop, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text("دستیار صوتی", color = ink.copy(alpha = .75f), style = MaterialTheme.typography.labelLarge)
+            Text(if (offline) "موتور فعال: Vosk آفلاین" else "موتور فعال: موتور گوشی", color = ink.copy(alpha = .85f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             NeonVoiceWave(level = level, phase = phase)
             Spacer(Modifier.height(8.dp))
@@ -247,13 +254,13 @@ internal fun VoiceListeningPanel(status: String, level: Float, partialText: Stri
                 Spacer(Modifier.height(10.dp))
             }
             Text(if (offline) "تشخیص گفتار روی گوشی و بدون اینترنت انجام می‌شود." else "گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            if (onSwitchEngine != null) TextButton(onClick = onSwitchEngine) { Text(if (offline) "استفاده از موتور گوشی" else "استفاده از Vosk آفلاین") }
+            if (onSwitchEngine != null) TextButton(onClick = onSwitchEngine) { Text(if (offline) "تغییر موقت به موتور گوشی" else "تغییر موقت به Vosk آفلاین") }
         }
     }
 }
 
 @Composable
-private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: () -> Unit) {
+private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: (() -> Unit)?) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResult by rememberUpdatedState(onResult)
@@ -277,6 +284,6 @@ private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit,
         onDispose { lifecycle.removeObserver(observer); session.cancel() }
     }
     Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        VoiceListeningPanel(status = status, level = level, partialText = partialText, offline = true, onSwitchEngine = { session.cancel(); onSwitchEngine() }, onClose = { session.cancel(); onDismiss() })
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, offline = true, onSwitchEngine = onSwitchEngine?.let { switch -> { session.cancel(); switch() } }, onClose = { session.cancel(); onDismiss() })
     }
 }

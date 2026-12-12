@@ -18,7 +18,7 @@ class AiMissingFieldsConversationGuardTest {
 
     @Test fun `incomplete drafts can be reviewed but cannot be saved`() {
         assertTrue(quick.contains("val ready = transactionReady(p)"))
-        assertTrue(quick.contains("p.isComplete && p.dateExplicit"))
+        assertTrue(quick.contains("p.isComplete && (p.dateExplicit || p.dateAssumedToday)"))
         assertTrue(quick.contains("p.categoryId != null"))
         assertTrue(quick.contains("if (ready) persistCompletedTransaction(p)"))
         assertTrue(quick.contains("parsed=p.copy"))

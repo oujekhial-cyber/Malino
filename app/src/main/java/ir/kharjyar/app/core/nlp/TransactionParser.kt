@@ -40,7 +40,10 @@ data class ParsedTransaction(
     /** حساب مقصد، فقط برای انتقال بین حساب‌های خود کاربر. */
     val targetAccountId: Long? = null,
     val targetAccountTitle: String? = null,
-    val transferToOwn: Boolean = false
+    val transferToOwn: Boolean = false,
+    /** Today is a visible default only when the user did not mention any date. */
+    val dateAssumedToday: Boolean = false,
+    val counterparty: String = ""
 ) {
     /** بدون مبلغ یا بدون حساب نمی‌توان ثبت کرد. */
     val isComplete: Boolean get() = amountRial != null && amountRial > 0 && accountId != null
@@ -215,7 +218,8 @@ object TransactionParser {
             normalized = normalized,
             account = account,
             targetAccount = targetAccount,
-            category = category
+            category = category,
+            accounts = accounts
         )
 
         val confidence = when {
@@ -241,7 +245,9 @@ object TransactionParser {
             warnings = warnings,
             targetAccountId = targetAccount?.id,
             targetAccountTitle = targetAccount?.title,
-            transferToOwn = transferToOwn
+            transferToOwn = transferToOwn,
+            dateAssumedToday = !explicit && !containsDateHint(normalized),
+            counterparty = if (nature == TxNature.TRANSFER) "" else findStore(normalized)
         )
     }
 
@@ -329,6 +335,21 @@ object TransactionParser {
         return today to false
     }
 
+    private fun containsDateHint(text: String): Boolean {
+        val markers = listOf("تاریخ", "گذشته", "هفته", "ماه", "سال", "فردا", "دیروز", "پریروز", "امروز", "روز", "پیش", "قبل", "بعد") +
+            PersianDate.MONTH_NAMES + weekDays
+        return markers.any { marker -> Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(marker) + "(?![\\p{L}\\p{N}])").containsMatchIn(text) } ||
+            Regex("\\d{1,4}[/\\-]\\d{1,2}(?:[/\\-]\\d{1,4})?").containsMatchIn(text)
+    }
+
+    /** Store category explicitly mentioned by the user; never infer an unnamed business. */
+    private fun findStore(text: String): String {
+        val match = Regex("(?:^|\\s)(?:از|در)\\s+(سوپر\\s*مارکت)(?:\\s+([\\p{L}]{2,})(?=\\s+(?:خریدم|خرید|با|پرداخت|پرداختم|بود)))?").find(text)
+            ?: return ""
+        val name = match.groupValues[2].takeUnless { it in setOf("خریدم", "خرید", "پرداخت", "پرداختم", "با", "بود") }.orEmpty()
+        return listOf("سوپرمارکت", name).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
     /** حدس دسته از روی کلیدواژه‌ها، محدود به دسته‌های موجود کاربر. */
     private fun matchCategory(
         text: String,
@@ -364,11 +385,22 @@ object TransactionParser {
         normalized: String,
         account: ParserAccount?,
         targetAccount: ParserAccount?,
-        category: ParserCategory?
+        category: ParserCategory?,
+        accounts: List<ParserAccount>
     ): String {
         // اگر کاربر «بابت ...» گفته باشد، شرح دقیقاً از متن بعد از «بابت» ساخته می‌شود؛
         // در نتیجه مبلغ و مشخصات مبدأ/مقصد که پیش از آن آمده‌اند وارد دلیل انتقال نمی‌شوند.
         var s = if (normalized.contains("بابت")) normalized.substringAfter("بابت") else normalized
+        // Remove an explicitly spoken account phrase, even if several accounts at that bank are ambiguous.
+        val nameVariants = accounts.flatMap { listOf(it.title, it.bankName) }.map(::normalize)
+            .flatMap { listOf(it, it.removePrefix("حساب ").removePrefix("بانک ").trim()) }
+            .filter { it.length >= 2 }.distinct().sortedByDescending { it.length }
+        nameVariants.forEach { name ->
+            val phrase = Regex("(?<![\\p{L}\\p{N}])(?:با|از|به)\\s+(?:حساب|کارت)\\s+(?:بانک\\s+)?" + Regex.escape(name) + "(?![\\p{L}\\p{N}])")
+            s = s.replace(phrase, " ")
+        }
+        // An unregistered bank name must not become part of the purchase description either.
+        s = s.replace(Regex("(?<![\\p{L}\\p{N}])(?:با|از|به)\\s+(?:حساب|کارت)\\s+بانک\\s+[\\p{L}]+"), " ")
         // حذف مبلغ و واحد
         s = s.replace(Regex("\\d+(?:[.,]\\d+)*"), " ")
         (tomanWords + rialWords + listOf("هزار", "میلیون", "میلیارد", "نیم")).forEach {
@@ -377,8 +409,7 @@ object TransactionParser {
         // عنوان و نام بانک حساب، و نام دسته نباید وارد شرح شوند
         listOfNotNull(
             account?.title, account?.bankName,
-            targetAccount?.title, targetAccount?.bankName,
-            category?.name
+            targetAccount?.title, targetAccount?.bankName
         ).map(::normalize)
             .filter { it.isNotBlank() }
             .sortedByDescending { it.length }

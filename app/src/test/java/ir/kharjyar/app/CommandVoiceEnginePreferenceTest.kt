@@ -20,14 +20,14 @@ class CommandVoiceEnginePreferenceTest {
         assertTrue(quick.contains("role=Role.RadioButton"))
     }
     @Test fun `preference is saved restored and loaded before automatic listening`() {
-        assertTrue(settings.contains("stringPreferencesKey(\"command_voice_engine\")"))
+        assertTrue(settings.contains("stringPreferencesKey(\"command_voice_engine_v2\")"))
         assertTrue(settings.contains("enumOf(p[Keys.COMMAND_VOICE_ENGINE], VoiceEngine.VOSK)"))
         assertTrue(settings.contains("setCommandVoiceEngine(v: VoiceEngine)"))
         assertTrue(settings.contains("\"command_voice_engine\" to s.commandVoiceEngine.name"))
         assertTrue(settings.contains("enum(\"command_voice_engine\",Keys.COMMAND_VOICE_ENGINE"))
         assertTrue(quick.indexOf("viewModel.settingsRepo.current().commandVoiceEngine") < quick.indexOf("showVoice = true"))
         assertTrue(quick.contains("viewModel.settingsRepo.setCommandVoiceEngine(engine)"))
-        assertTrue(quick.contains("if (selectedVoiceEngine == VoiceEngine.SYSTEM) \"system\" else \"vosk\""))
-        assertTrue(home.contains("startEngine = \"vosk\""))
+        assertTrue(quick.contains("startEngine = selectedVoiceEngine"))
+        assertTrue(home.contains("startEngine = VoiceEngine.VOSK"))
     }
 }

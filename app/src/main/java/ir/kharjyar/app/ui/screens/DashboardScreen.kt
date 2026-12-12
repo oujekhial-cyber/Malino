@@ -145,6 +145,7 @@ import androidx.compose.ui.semantics.Role
 import ir.kharjyar.app.core.nlp.HomeVoiceSettingsPolicy
 import ir.kharjyar.app.core.nlp.SettingsCommand
 import ir.kharjyar.app.data.prefs.Palette
+import ir.kharjyar.app.data.prefs.VoiceEngine
 import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.DirectionBadge
@@ -320,7 +321,8 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             val message = if (error == "گفتار آفلاین شناسایی نشد؛ دوباره تلاش کنید.") "منظورت را متوجه نشدم، دوباره بفرمایید" else error
             scope.launch { snackbar.showSnackbar(message) }
         },
-        startEngine = "vosk"
+        startEngine = VoiceEngine.VOSK,
+        allowEngineSwitch = false
     )
     var pendingBalanceAccount by remember { mutableStateOf<ir.kharjyar.app.data.db.AccountEntity?>(null) }
     var greenBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }

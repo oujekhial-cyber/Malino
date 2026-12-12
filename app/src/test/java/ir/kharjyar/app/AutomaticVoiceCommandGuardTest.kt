@@ -12,15 +12,15 @@ class AutomaticVoiceCommandGuardTest {
 
     @Test fun `home and command center start Vosk while engine remains selectable`() {
         assertTrue(voice.contains("var engine by remember { mutableStateOf(startEngine) }"))
-        assertTrue(voice.contains("onSwitchEngine = { engine = \"system\" }"))
-        assertTrue(voice.contains("onSwitchEngine = { engine = \"vosk\" }"))
+        assertTrue(voice.contains("VoiceEngine.VOSK -> VoskCaptureDialog"))
+        assertTrue(voice.contains("VoiceEngine.SYSTEM -> SystemVoiceCaptureDialog"))
         assertTrue(voice.contains("LaunchedEffect(granted) { if (granted) session.start() }"))
-        assertTrue(home.contains("startEngine = \"vosk\""))
-        assertTrue(quick.contains("startEngine = if (selectedVoiceEngine == VoiceEngine.SYSTEM)"))
+        assertTrue(home.contains("startEngine = VoiceEngine.VOSK"))
+        assertTrue(quick.contains("startEngine = selectedVoiceEngine"))
         assertTrue(quick.contains("selectedVoiceEngine = viewModel.settingsRepo.current().commandVoiceEngine"))
         assertTrue(quick.contains("showVoice = true"))
-        assertFalse(editor.contains("startEngine = \"vosk\""))
-        assertTrue(voice.contains("if (engine == null)"))
+        assertFalse(editor.contains("startEngine = VoiceEngine.VOSK"))
+        assertTrue(voice.contains("null -> AlertDialog"))
     }
     @Test fun `home settings execute directly but command center retains its confirmation flow`() {
         assertFalse(quick.contains("HomeVoiceSettingsPolicy.parse(input)"))
