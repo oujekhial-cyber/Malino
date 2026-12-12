@@ -8,7 +8,6 @@ import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import ir.kharjyar.app.core.balance.BalanceComparison
 import ir.kharjyar.app.core.balance.compareBalances
-import kotlinx.coroutines.Job
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
