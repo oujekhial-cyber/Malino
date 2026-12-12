@@ -704,6 +704,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                             val bankSnapshot = bankBalances.firstOrNull { it.accountId == account.id }
                             // A stored SMS is a historical snapshot; its date remains visible below.
                             val hasDiscrepancy = !isCash && compareBalances(est.rial, bankSnapshot?.balanceRial) == BalanceComparison.MISMATCH
+                            val balanceDisplayUnit = Money.comparisonDisplayUnit(est.rial, bankSnapshot?.balanceRial, settings.moneyUnit)
                             // رنگ متن روی کارت، مثل خود BankCard از روشنایی رنگ حساب می‌آید
                             val onCard = if (account.accountType == ir.kharjyar.app.data.db.AccountType.CASH) Color.White else if (Color(account.colorArgb).luminance() > 0.55f) Color(0xFF14121A) else Color.White
                             BankCard(
@@ -825,11 +826,11 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     expense = if (amountVisible) Money.format(accSum.expenseRial, settings.moneyUnit) else "••••",
                                     incomeColor = skin.incomeColor,
                                     expenseColor = skin.expenseColor,
-                                    appBalance = if(amountVisible&&est.rial!=null) Money.format(est.rial,settings.moneyUnit) else if(amountVisible) "نامشخص" else "••••••",
-                                    smsBalance = bankSnapshot?.let{if(amountVisible)Money.format(it.balanceRial,settings.moneyUnit)else "••••••"},
+                                    appBalance = if(amountVisible&&est.rial!=null) Money.format(est.rial,balanceDisplayUnit) else if(amountVisible) "نامشخص" else "••••••",
+                                    smsBalance = bankSnapshot?.let{if(amountVisible)Money.format(it.balanceRial,balanceDisplayUnit)else "••••••"},
                                     smsDate = bankSnapshot?.let { PersianDate.formatDateTime(it.messageAt) },
                                     appBalanceKnown = est.rial != null,
-                                    discrepancy = bankSnapshot?.takeIf{hasDiscrepancy&&est.rial!=null}?.let{if (amountVisible) Money.format(kotlin.math.abs(est.rial!!-it.balanceRial),settings.moneyUnit) else "••••••"},
+                                    discrepancy = bankSnapshot?.takeIf{hasDiscrepancy&&est.rial!=null}?.let{if (amountVisible) Money.formatDifference(est.rial!!,it.balanceRial,settings.moneyUnit) else "••••••"},
                                     hasDiscrepancy = hasDiscrepancy,
                                     isCash = isCash,
                                     refreshing = account.id in refreshingBalanceAccounts,

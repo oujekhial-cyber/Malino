@@ -37,6 +37,22 @@ object Money {
         }
     }
 
+    /** Display both compared balances in rials when whole-toman formatting would hide their difference. */
+    fun comparisonDisplayUnit(programRial: Long?, smsRial: Long?, unit: MoneyUnit): MoneyUnit =
+        if (unit == MoneyUnit.TOMAN && programRial != null && smsRial != null &&
+            programRial != smsRial && rialToTomanWhole(programRial) == rialToTomanWhole(smsRial)) MoneyUnit.RIAL
+        else unit
+
+    /** Exact absolute difference, without overflow or hiding a nonzero rial remainder. */
+    fun formatDifference(firstRial: Long, secondRial: Long, unit: MoneyUnit): String {
+        val difference = java.math.BigInteger.valueOf(firstRial).subtract(java.math.BigInteger.valueOf(secondRial)).abs()
+        val ten = java.math.BigInteger.TEN
+        val showToman = unit == MoneyUnit.TOMAN && difference.remainder(ten) == java.math.BigInteger.ZERO
+        val value = if (showToman) difference.divide(ten) else difference
+        val grouped = value.toString().reversed().chunked(3).joinToString("،").reversed()
+        return Digits.toPersian(grouped) + if (showToman) " تومان" else " ریال"
+    }
+
     /** مبلغ واردشده توسط کاربر (با واحد نمایش فعلی) به ریال. */
     fun inputToRial(input: String, unit: MoneyUnit): Long? {
         val value = Digits.parseAmount(input) ?: return null
