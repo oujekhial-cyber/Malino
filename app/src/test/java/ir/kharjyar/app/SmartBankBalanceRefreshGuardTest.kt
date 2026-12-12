@@ -5,7 +5,7 @@ import java.io.File
 class SmartBankBalanceRefreshGuardTest{
  @Test fun dashboardRefreshIsAccountScopedAndHasRequiredFeedback(){
   val d=File("src/main/java/ir/kharjyar/app/ui/screens/DashboardScreen.kt").readText();val s=File("src/main/java/ir/kharjyar/app/core/sms/BankBalanceRefreshService.kt").readText();val h=File("src/main/java/ir/kharjyar/app/ui/screens/SmsHistoryImportScreen.kt").readText()
-  assertTrue(d.contains("بروزرسانی موجودی")&&d.contains("آخرین مانده پیامکی پیدا شد")&&d.contains("4_000"))
+  assertTrue(d.contains("بروزرسانی موجودی")&&d.contains("مانده بروز است")&&d.contains("5_000")&&d.contains("30_000"))
   assertTrue(d.contains("reviewImport?accountId="))
   assertTrue(s.contains("BalanceSmsAccountResolver.resolve(sender,body,matchables,senderMappings)")&&s.contains("match.accountId!=account.id"))
   assertTrue(h.contains("aid!=accountFilter")&&h.contains("AccountSmsReconciler.reconcile")&&h.contains("اصلاح تراکنش"))

@@ -5,6 +5,10 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
+import ir.kharjyar.app.core.balance.BalanceComparison
+import ir.kharjyar.app.core.balance.compareBalances
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -279,9 +283,30 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
     }
     var pendingBalanceAccount by remember { mutableStateOf<ir.kharjyar.app.data.db.AccountEntity?>(null) }
     var greenBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }
+    val greenBalanceTimers = remember { mutableMapOf<Long, Job>() }
     var refreshingBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }
+    var timedMessageJob by remember { mutableStateOf<Job?>(null) }
+    fun clearGreen(accountId: Long) {
+        greenBalanceTimers.remove(accountId)?.cancel()
+        greenBalanceAccounts = greenBalanceAccounts - accountId
+    }
     fun timedMessage(message:String){
-        scope.launch { snackbar.currentSnackbarData?.dismiss();launch{snackbar.showSnackbar(message,duration=SnackbarDuration.Indefinite)};kotlinx.coroutines.delay(4_000);snackbar.currentSnackbarData?.dismiss() }
+        timedMessageJob?.cancel()
+        snackbar.currentSnackbarData?.dismiss()
+        timedMessageJob = scope.launch {
+            val showing = launch { snackbar.showSnackbar(message, duration=SnackbarDuration.Indefinite) }
+            delay(5_000)
+            showing.cancel()
+        }
+    }
+    // Never revive a previous green indication after the two values have diverged.
+    LaunchedEffect(accounts, allTx, bankBalances) {
+        greenBalanceAccounts.toList().forEach { id ->
+            val account = accounts.firstOrNull { it.id == id }
+            val estimate = account?.let { AccountBalance.estimate(it, allTx).rial }
+            val smsBalance = bankBalances.firstOrNull { it.accountId == id }?.balanceRial
+            if (compareBalances(estimate, smsBalance) != BalanceComparison.MATCH) clearGreen(id)
+        }
     }
     fun refreshBankBalance(account:ir.kharjyar.app.data.db.AccountEntity){
         scope.launch {
@@ -290,8 +315,27 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                 val sms=ir.kharjyar.app.core.sms.BankBalanceRefreshService.latest(context,account,viewModel.repo.accountDao.allOnce(),viewModel.repo.accountDao.allSenders())
                 if(sms==null){timedMessage("پیام بانکی منطبق با شماره این حساب پیدا نشد");return@launch}
                 viewModel.repo.saveBalanceSnapshotIfNewer(account.id,sms)
-                // The SMS is a historical snapshot, not necessarily comparable with today's program balance.
-                timedMessage("آخرین مانده پیامکی پیدا شد")
+                // Compare the actual stored snapshot (the scanned SMS may be older) to fresh DB data.
+                val comparison = viewModel.repo.db.withTransaction {
+                    val currentAccount = viewModel.repo.accountDao.byId(account.id)
+                    val estimate = currentAccount?.let { AccountBalance.estimate(it, viewModel.repo.txDao.allOnce()).rial }
+                    val storedSms = viewModel.repo.db.bankBalanceSnapshotDao().byAccount(account.id)
+                    compareBalances(estimate, storedSms?.balanceRial)
+                }
+                clearGreen(account.id)
+                when (comparison) {
+                    BalanceComparison.MATCH -> {
+                        greenBalanceAccounts = greenBalanceAccounts + account.id
+                        greenBalanceTimers[account.id] = launch {
+                            delay(30_000)
+                            greenBalanceAccounts = greenBalanceAccounts - account.id
+                            greenBalanceTimers.remove(account.id)
+                        }
+                        timedMessage("مانده بروز است")
+                    }
+                    BalanceComparison.MISMATCH -> timedMessage("مانده برنامه دارای مغایرت است")
+                    BalanceComparison.UNKNOWN -> timedMessage("مانده برنامه نامشخص است؛ امکان مقایسه نیست")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -659,8 +703,8 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                             val accSum = rangeSummary(account.id)
                             val isCash = account.accountType == ir.kharjyar.app.data.db.AccountType.CASH
                             val bankSnapshot = bankBalances.firstOrNull { it.accountId == account.id }
-                            // Historical SMS balance and current app balance are not necessarily from the same time.
-                            val hasDiscrepancy = false
+                            // A stored SMS is a historical snapshot; its date remains visible below.
+                            val hasDiscrepancy = !isCash && compareBalances(est.rial, bankSnapshot?.balanceRial) == BalanceComparison.MISMATCH
                             // رنگ متن روی کارت، مثل خود BankCard از روشنایی رنگ حساب می‌آید
                             val onCard = if (account.accountType == ir.kharjyar.app.data.db.AccountType.CASH) Color.White else if (Color(account.colorArgb).luminance() > 0.55f) Color(0xFF14121A) else Color.White
                             BankCard(
@@ -683,7 +727,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                 expiry = account.cardExpiry,
                                 cvv2 = account.cardCvv2,
                                 showSecrets = amountVisible,
-                                balanceColor = when { hasDiscrepancy -> skin.expenseColor; account.id in greenBalanceAccounts -> Color(0xFF43E08D); else -> null },
+                                balanceColor = when { hasDiscrepancy -> Color(0xFFE53935); account.id in greenBalanceAccounts -> Color(0xFF43E08D); else -> null },
                                 showDetailsWhenSelected = false,
                                 modifier = Modifier
                                     .width(pageWidth)
