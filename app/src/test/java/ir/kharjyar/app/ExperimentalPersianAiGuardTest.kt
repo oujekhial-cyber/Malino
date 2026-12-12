@@ -45,7 +45,7 @@ class ExperimentalPersianAiGuardTest {
         // طراحی خلوت صفحه نباید به متن توضیحی ثابت وابسته باشد؛ مسیر واقعی گفتار آنلاین را نگهبانی می‌کنیم.
         assertTrue(commandUi.contains("if (settings.experimentalAiEnabled && ExperimentalPersianAi.hasToken(context))"))
         assertTrue(commandUi.contains("analyzeWithAi()"))
-        assertTrue(commandUi.contains("ثبت کن"))
+        assertTrue(commandUi.contains("تأیید و ثبت فرمان"))
         assertTrue(commandUi.contains("viewModel.repo.addManualTransaction"))
     }
 }

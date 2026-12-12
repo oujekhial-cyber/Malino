@@ -181,8 +181,9 @@ object TransactionParser {
 
         // ---------- حساب ----------
         val sourceAccount = if (isTransfer) {
-            matchAccountNear(normalized, accounts, transferSourceMarkers)
-                ?: matchAccount(normalized, accounts)
+            val hasSourceMarker = transferSourceMarkers.any { normalized.contains(it) }
+            if (hasSourceMarker) matchAccountNear(normalized, accounts, transferSourceMarkers)
+            else matchAccount(normalized, accounts)
         } else matchAccount(normalized, accounts)
         val targetAccount = if (isTransfer) {
             matchAccountNear(normalized, accounts, transferTargetMarkers, excludeId = sourceAccount?.id)
@@ -261,76 +262,28 @@ object TransactionParser {
         else -> default
     }
 
-    /**
-     * تطبیق نام حساب.
-     * اول دنبال عنوان دقیق می‌گردد، بعد نام بانک، و در آخر واژه‌به‌واژه.
-     */
-    private fun matchAccount(text: String, accounts: List<ParserAccount>): ParserAccount? {
-        if (accounts.isEmpty()) return null
+    /** Select only a unique explicit title or bank name. */
+    private fun matchAccount(text: String, accounts: List<ParserAccount>): ParserAccount? =
+        AccountNameResolver.candidates(text, accounts).singleOrNull()
 
-        // عنوان کامل یا ساده‌شده حساب در جمله آمده باشد
-        accounts.sortedByDescending { it.title.length }.forEach { acc ->
-            if (accountAliases(acc).any { text.contains(it) }) return acc
-        }
-        // نام بانک، اگر فقط یک حساب از آن بانک باشد
-        accounts.sortedByDescending { it.bankName.length }.forEach { acc ->
-            val b = normalize(acc.bankName)
-            if (b.isNotBlank() && text.contains(b)) {
-                val sameBank = accounts.count { normalize(it.bankName) == b }
-                if (sameBank == 1) return acc
-            }
-        }
-        // تطبیق واژه‌ای: دست‌کم یک واژه سه‌حرفی مشترک
-        val words = text.split(" ").filter { it.length >= 3 }.toSet()
-        accounts.forEach { acc ->
-            val titleWords = normalize(acc.title).split(" ").filter { it.length >= 3 }
-            if (titleWords.any { it in words }) return acc
-        }
-        return null
-    }
-
-    /** نام‌های قابل تطبیق حساب: عنوان/بانک، با و بدون پیشوندهای رایج. */
-    private fun accountAliases(account: ParserAccount): List<String> =
-        listOf(account.title, account.bankName)
-            .map(::normalize)
-            .flatMap { value ->
-                listOf(
-                    value,
-                    value.removePrefix("حساب ").removePrefix("بانک ").trim(),
-                    value.removeSuffix(" خودم").trim()
-                )
-            }
-            .filter { it.length >= 2 }
-            .distinct()
-            .sortedByDescending { it.length }
-
-    /** حسابی که بعد از یکی از عبارت‌های «از …» یا «به …» آمده است. */
+    /** Limit each transfer side to its own phrase; never resolve ambiguity by excluding the other side. */
     private fun matchAccountNear(
         text: String,
         accounts: List<ParserAccount>,
         markers: List<String>,
         excludeId: Long? = null
     ): ParserAccount? {
-        val candidates = accounts.filter { it.id != excludeId }
-        for (marker in markers.sortedByDescending { it.length }) {
-            var start = 0
-            while (true) {
-                val index = text.indexOf(marker, start)
-                if (index < 0) break
-                val window = text.substring(index + marker.length).take(50)
-                // همه حساب‌ها را امتیاز می‌دهیم و نزدیک‌ترین نام بعد از marker
-                // را برمی‌گزینیم. قبلاً اولین حسابِ لیست که جایی در پنجره ۵۰
-                // نویسه‌ای دیده می‌شد برنده بود؛ چون پنجره هر دو نام مبدأ و مقصد
-                // را داشت، گاهی مقصد با اینکه نوشته شده بود تشخیص داده نمی‌شد.
-                val best = candidates.mapNotNull { account ->
-                    val positions = accountAliases(account)
-                        .map { alias -> window.indexOf(alias) }
-                        .filter { it >= 0 }
-                    positions.minOrNull()?.let { position -> account to position }
-                }.minByOrNull { (_, position) -> position }
-                if (best != null) return best.first
-                start = index + marker.length
-            }
+        val opposite = if (markers === transferSourceMarkers) transferTargetMarkers else transferSourceMarkers
+        val markerPattern = Regex("(?<![\\p{L}\\p{N}])(?:" + markers.map { Regex.escape(it.trim()) }
+            .sortedByDescending { it.length }.joinToString("|") + ")(?![\\p{L}\\p{N}])")
+        val oppositePattern = Regex("(?<![\\p{L}\\p{N}])(?:" + opposite.map { Regex.escape(it.trim()) }
+            .sortedByDescending { it.length }.joinToString("|") + ")(?![\\p{L}\\p{N}])")
+        for (marker in markerPattern.findAll(text)) {
+            val start = marker.range.last + 1
+            val end = oppositePattern.find(text, start)?.range?.first ?: text.length
+            val segment = text.substring(start, end).take(70)
+            val candidates = AccountNameResolver.candidates(segment, accounts)
+            if (candidates.isNotEmpty()) return candidates.singleOrNull()?.takeIf { it.id != excludeId }
         }
         return null
     }

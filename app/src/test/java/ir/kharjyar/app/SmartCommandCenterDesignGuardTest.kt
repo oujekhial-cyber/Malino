@@ -19,7 +19,8 @@ class SmartCommandCenterDesignGuardTest {
     @Test fun `required actions stay available with exact labels`() {
         assertTrue(screen.contains("تشخیص هوش مصنوعی"))
         assertTrue(screen.contains("تشخیص محلی ( آفلاین )"))
-        assertTrue(screen.contains("تشخیص و تأیید ثبت"))
+        assertTrue(screen.contains("تأیید و ثبت فرمان"))
+        assertFalse(screen.contains("تشخیص و تأیید ثبت"))
         assertTrue(screen.contains("تحلیل پیامک بانکی"))
     }
 

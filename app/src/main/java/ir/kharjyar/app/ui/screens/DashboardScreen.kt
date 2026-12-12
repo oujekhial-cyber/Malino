@@ -141,6 +141,11 @@ import ir.kharjyar.app.data.db.TxStatus
 import ir.kharjyar.app.data.db.TransactionEntity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import ir.kharjyar.app.core.nlp.HomeVoiceSettingsPolicy
+import ir.kharjyar.app.core.nlp.SettingsCommand
+import ir.kharjyar.app.data.prefs.Palette
+import ir.kharjyar.app.ui.components.VoiceCaptureDialog
 import ir.kharjyar.app.ui.AppViewModel
 import ir.kharjyar.app.ui.components.DirectionBadge
 import ir.kharjyar.app.ui.components.EmptyState
@@ -280,6 +285,43 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
         val postponedUntil = backupPrefs.getLong("postponed_until", 0L)
         mutableStateOf(now - lastBackup >= 30L * 24 * 60 * 60 * 1000 && now >= postponedUntil)
     }
+    var showHomeVoice by remember { mutableStateOf(false) }
+    if (showHomeVoice) VoiceCaptureDialog(
+        onResult = { spoken ->
+            showHomeVoice = false
+            val command = HomeVoiceSettingsPolicy.parse(spoken)
+            if (command == null) {
+                scope.launch { snackbar.showSnackbar("منظورت را متوجه نشدم، دوباره بفرمایید") }
+            } else scope.launch {
+                try {
+                    when (command) {
+                        is SettingsCommand.Theme -> {
+                            val current = viewModel.settings.value.palette
+                            val minimal = setOf(Palette.MINIMAL_DAY, Palette.MINIMAL_NIGHT)
+                            val next = command.palette ?: Palette.entries.filter { it != current && !(current in minimal && it in minimal) }.random()
+                            viewModel.settingsRepo.setPalette(next)
+                        }
+                        is SettingsCommand.Brightness -> viewModel.settingsRepo.setThemeMode(command.mode)
+                        is SettingsCommand.AmountsVisibility -> {
+                            if (!viewModel.settingsRepo.setAmountsVisible(command.visible))
+                                snackbar.showSnackbar("تنظیم ذخیره شد، اما بروزرسانی ویجت ناموفق بود")
+                        }
+                        is SettingsCommand.Currency -> viewModel.settingsRepo.setMoneyUnit(command.unit)
+                        is SettingsCommand.Font -> viewModel.settingsRepo.setAppFontScale(command.exact ?: (viewModel.settings.value.appFontScale + command.delta))
+                        else -> Unit // The policy never returns non-settings commands.
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (_: Exception) { snackbar.showSnackbar("تغییر تنظیمات انجام نشد؛ دوباره تلاش کنید.") }
+            }
+        },
+        onDismiss = { showHomeVoice = false },
+        onError = { error ->
+            showHomeVoice = false
+            val message = if (error == "گفتار آفلاین شناسایی نشد؛ دوباره تلاش کنید.") "منظورت را متوجه نشدم، دوباره بفرمایید" else error
+            scope.launch { snackbar.showSnackbar(message) }
+        },
+        startEngine = "vosk"
+    )
     var pendingBalanceAccount by remember { mutableStateOf<ir.kharjyar.app.data.db.AccountEntity?>(null) }
     var greenBalanceAccounts by remember { mutableStateOf(setOf<Long>()) }
     val greenBalanceTimers = remember { mutableMapOf<Long, Job>() }
@@ -853,9 +895,10 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             item {
                 val sakuraLight = skin.id == ir.kharjyar.app.data.prefs.Palette.SAKURA && !skin.dark
                 val quickContent = if (sakuraLight) Color.White else skin.onBackdrop
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .clip(RoundedCornerShape(30.dp))
                         .background(
                             Brush.horizontalGradient(
@@ -896,6 +939,9 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                         tint = if (sakuraLight) Color.White else skin.accent.copy(alpha = 0.9f),
                         modifier = Modifier.size(16.dp)
                     )
+                }
+
+                    HomeVoiceShortcut(accent = skin.accent, onClick = { showHomeVoice = true })
                 }
             }
 
@@ -1024,6 +1070,24 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
  */
 private fun heroChipBg(skin: ir.kharjyar.app.ui.theme.AppSkin): Color =
     if (skin.dark) Color.Black.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.72f)
+
+/** Subtle pulsing halo, with a separate touch target from the quick-entry shortcut. */
+@Composable
+private fun HomeVoiceShortcut(accent: Color, onClick: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "homeVoiceHalo")
+    val glow by transition.animateFloat(initialValue = .08f, targetValue = .23f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "homeVoiceHaloAlpha")
+    Box(Modifier.size(64.dp).background(Brush.radialGradient(listOf(accent.copy(alpha=glow), Color.Transparent)), CircleShape),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(46.dp).clip(CircleShape).background(accent.copy(alpha=.20f))
+            .border(1.dp, accent.copy(alpha=.45f), CircleShape)
+            .clickable(role=Role.Button, onClickLabel="فرمان صوتی تنظیمات", onClick=onClick),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Mic, contentDescription="فرمان صوتی تنظیمات", tint=accent, modifier=Modifier.size(22.dp))
+        }
+    }
+}
 
 @Composable
 private fun AccountBelowCardPanel(

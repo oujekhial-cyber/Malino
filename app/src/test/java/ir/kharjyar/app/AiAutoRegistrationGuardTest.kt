@@ -10,9 +10,9 @@ class AiAutoRegistrationGuardTest {
     private val quick = File("src/main/java/ir/kharjyar/app/ui/screens/QuickAddScreen.kt").readText()
 
     @Test fun `AI shortcut is described as requiring confirmation`() {
-        assertTrue(settings.contains("میان‌بر بررسی و ثبت"))
+        assertTrue(settings.contains("بررسی و ثبت فرمان"))
         assertTrue(settings.contains("فقط پس از بررسی و تأیید شما"))
-        assertTrue(quick.contains("تشخیص و تأیید ثبت"))
+        assertTrue(quick.contains("تأیید و ثبت فرمان"))
     }
 
     @Test fun `no state effect can auto persist a financial draft`() {

@@ -15,15 +15,13 @@ data class VoiceMonthlyTotals(val incomeRial:Long,val expenseRial:Long,val pendi
 object VoiceAccountQuery {
     private val generic=setOf("مانده","موجودی","حساب","حسابم","حسابهای","حسابها","های","ها","من","خودم","چقدره","چقده","چقدر","چنده","چند","است","هست","بگو","بده","نمایش","نشون","نشان","ایا","لطفا","رو","را","الان","امروز","این","ماه","ماهانه","جاری","فعلی","هزینه","هزینهها","هزینههای","خرج","خرجها","مخارج","درامد","درامدها","درامدهای","جمع","مجموع","چقدراست","بانک")
     private fun normalize(s:String)=Digits.normalizeForMatch(s).lowercase().replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
-    private fun containsPhrase(text:String, phrase:String):Boolean = phrase.length>=2 &&
-        Regex("(?:^| )"+Regex.escape(phrase)+"(?: |$)").containsMatchIn(text)
     fun resolve(text:String, accounts:List<AccountEntity>):VoiceAccountMatch {
         val active=accounts.filter { !it.archived }
         if(active.isEmpty())return VoiceAccountMatch.NotFound
         val query=normalize(text)
-        val titleMatches=active.filter { containsPhrase(query,normalize(it.title)) }
-        val precise=titleMatches.filter { normalize(it.title)!=normalize(it.bankName) && normalize(it.title).length>normalize(it.bankName).length }
-        val matched=if(precise.isNotEmpty()) precise else active.filter { containsPhrase(query,normalize(it.title)) || containsPhrase(query,normalize(it.bankName)) }
+        val matchable = active.map { ParserAccount(it.id, it.title, it.bankName) }
+        val ids = AccountNameResolver.candidates(text, matchable).map { it.id }.toSet()
+        val matched = active.filter { it.id in ids }
         val unidentified=query.split(' ').any { it.isNotBlank() && it !in generic && !it.all(Char::isDigit) }
         val candidates=if(matched.isNotEmpty())matched else if(unidentified)emptyList() else active
         return when(candidates.size){0->VoiceAccountMatch.NotFound;1->VoiceAccountMatch.Selected(candidates.single());else->VoiceAccountMatch.Ambiguous(candidates)}

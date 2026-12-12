@@ -59,12 +59,9 @@ fun ExperimentalAiSettingsSection(viewModel: AppViewModel, enabled: Boolean) {
             }
         }
         SkinCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("میان‌بر بررسی و ثبت")
-                    Text("دکمهٔ میان‌بر نمایش داده می‌شود؛ ثبت فقط پس از بررسی و تأیید شما انجام می‌شود.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked=settings.aiAutoRegisterEnabled,enabled=enabled,onCheckedChange={v->scope.launch{viewModel.settingsRepo.setAiAutoRegisterEnabled(v)}})
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("بررسی و ثبت فرمان")
+                Text("دکمهٔ تأیید جدا از تشخیص است؛ ثبت فقط پس از بررسی و تأیید شما انجام می‌شود.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         OutlinedTextField(tokenDraft,{tokenDraft=it},Modifier.fillMaxWidth(),label={Text(if(tokenSaved)"جایگزینی کلید ${provider.title}" else "کلید API ${provider.title}")},visualTransformation=PasswordVisualTransformation(),singleLine=true)

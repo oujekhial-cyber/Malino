@@ -168,22 +168,22 @@ internal class VoiceRecognitionSession(
 }
 
 @Composable
-internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
-    var engine by remember { mutableStateOf<String?>(null) }
+internal fun VoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, startEngine: String? = null) {
+    var engine by remember { mutableStateOf(startEngine) }
     if (engine == null) {
         AlertDialog(onDismissRequest = onDismiss, title = { Text("انتخاب روش تشخیص گفتار") },
             text = { Text("روش آفلاین Vosk آزمایشی است. موتور گوشی ممکن است به اینترنت نیاز داشته باشد.") },
             confirmButton = { TextButton(onClick = { engine = "vosk" }) { Text("Vosk آفلاین") } },
             dismissButton = { TextButton(onClick = { engine = "system" }) { Text("موتور گوشی") } })
     } else if (engine == "vosk") {
-        VoskCaptureDialog(onResult, onDismiss, onError)
+        VoskCaptureDialog(onResult, onDismiss, onError, onSwitchEngine = { engine = "system" })
     } else {
-        SystemVoiceCaptureDialog(onResult, onDismiss, onError)
+        SystemVoiceCaptureDialog(onResult, onDismiss, onError, onSwitchEngine = { engine = "vosk" })
     }
 }
 
 @Composable
-private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
+private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResult by rememberUpdatedState(onResult)
@@ -207,12 +207,12 @@ private fun SystemVoiceCaptureDialog(onResult: (String) -> Unit, onDismiss: () -
         onDispose { lifecycle.removeObserver(observer); session.cancel() }
     }
     Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        VoiceListeningPanel(status = status, level = level, partialText = partialText, onClose = { session.cancel(); onDismiss() })
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, onSwitchEngine = { session.cancel(); onSwitchEngine() }, onClose = { session.cancel(); onDismiss() })
     }
 }
 
 @Composable
-internal fun VoiceListeningPanel(status: String, level: Float, partialText: String = "", offline: Boolean = false, onClose: () -> Unit) {
+internal fun VoiceListeningPanel(status: String, level: Float, partialText: String = "", offline: Boolean = false, onSwitchEngine: (() -> Unit)? = null, onClose: () -> Unit) {
     val skin = ir.kharjyar.app.ui.theme.LocalAppSkin.current
     val ink = skin.onBackdrop
     val badge = if (skin.dark) Color(0xFF9959A6) else Color(0xFFE7A8E3)
@@ -247,12 +247,13 @@ internal fun VoiceListeningPanel(status: String, level: Float, partialText: Stri
                 Spacer(Modifier.height(10.dp))
             }
             Text(if (offline) "تشخیص گفتار روی گوشی و بدون اینترنت انجام می‌شود." else "گفتار ممکن است توسط سرویس گوشی و از طریق اینترنت پردازش شود.", color = skin.onBackdrop.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (onSwitchEngine != null) TextButton(onClick = onSwitchEngine) { Text(if (offline) "استفاده از موتور گوشی" else "استفاده از Vosk آفلاین") }
         }
     }
 }
 
 @Composable
-private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit) {
+private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit, onError: (String) -> Unit, onSwitchEngine: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestResult by rememberUpdatedState(onResult)
@@ -276,6 +277,6 @@ private fun VoskCaptureDialog(onResult: (String) -> Unit, onDismiss: () -> Unit,
         onDispose { lifecycle.removeObserver(observer); session.cancel() }
     }
     Dialog(onDismissRequest = { session.cancel(); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        VoiceListeningPanel(status = status, level = level, partialText = partialText, offline = true, onClose = { session.cancel(); onDismiss() })
+        VoiceListeningPanel(status = status, level = level, partialText = partialText, offline = true, onSwitchEngine = { session.cancel(); onSwitchEngine() }, onClose = { session.cancel(); onDismiss() })
     }
 }

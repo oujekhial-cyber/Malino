@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class VoiceEngine { VOSK, SYSTEM }
 /** تم بصری برنامه. */
 enum class Palette {
     SAKURA, VIOLET, LOTUS, OCEAN, GOLD,
@@ -138,6 +139,8 @@ data class AppSettings(
     val experimentalAiEnabled: Boolean = false,
     /** ثبت خودکار فقط پس از تکمیل همه فیلدهای اجباری؛ پیش‌فرض خاموش. */
     val aiAutoRegisterEnabled: Boolean = false,
+    /** Default speech engine for the smart command center; home remains independently configured. */
+    val commandVoiceEngine: VoiceEngine = VoiceEngine.VOSK,
     /** بازهٔ بارگذاری پیامک‌های خوانده‌نشدهٔ شهروندی از صندوق پیامک؛ پیش‌فرض یک سال. */
     val civicSmsWindowDays: Int = 365
 )
@@ -198,6 +201,7 @@ class SettingsRepository(private val context: Context) {
         val W_TITLE_OFFSET_Y = intPreferencesKey("w_title_offset_y")
         val EXPERIMENTAL_AI_ENABLED = booleanPreferencesKey("experimental_ai_enabled")
         val AI_AUTO_REGISTER_ENABLED = booleanPreferencesKey("ai_auto_register_enabled")
+        val COMMAND_VOICE_ENGINE = stringPreferencesKey("command_voice_engine")
         val CIVIC_SMS_WINDOW_DAYS = intPreferencesKey("civic_sms_window_days")
     }
 
@@ -256,6 +260,7 @@ class SettingsRepository(private val context: Context) {
             widgetTitleOffsetY = (p[Keys.W_TITLE_OFFSET_Y] ?: 0).coerceIn(-40, 40),
             experimentalAiEnabled = p[Keys.EXPERIMENTAL_AI_ENABLED] ?: false,
             aiAutoRegisterEnabled = p[Keys.AI_AUTO_REGISTER_ENABLED] ?: false,
+            commandVoiceEngine = enumOf(p[Keys.COMMAND_VOICE_ENGINE], VoiceEngine.VOSK),
             civicSmsWindowDays = (p[Keys.CIVIC_SMS_WINDOW_DAYS] ?: 365).let { v -> if (v in CIVIC_SMS_WINDOWS) v else 365 }
         )
     }
@@ -341,6 +346,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setWidgetTitleOffsetY(v: Int) = edit { it[Keys.W_TITLE_OFFSET_Y] = v.coerceIn(-40, 40) }
     suspend fun setExperimentalAiEnabled(v: Boolean) = edit { it[Keys.EXPERIMENTAL_AI_ENABLED] = v }
     suspend fun setAiAutoRegisterEnabled(v: Boolean) = edit { it[Keys.AI_AUTO_REGISTER_ENABLED] = v }
+    suspend fun setCommandVoiceEngine(v: VoiceEngine) = edit { it[Keys.COMMAND_VOICE_ENGINE] = v.name }
     suspend fun setCivicSmsWindowDays(v: Int) = edit { it[Keys.CIVIC_SMS_WINDOW_DAYS] = if (v in CIVIC_SMS_WINDOWS) v else 365 }
 
     /** تمام انتخاب‌های کاربر برای بازیابی کامل پس از نصب مجدد. */
@@ -348,6 +354,7 @@ class SettingsRepository(private val context: Context) {
         val s = current()
         return mapOf(
             "theme_mode" to s.themeMode.name, "palette" to s.palette.name, "money_unit" to s.moneyUnit.name,
+            "command_voice_engine" to s.commandVoiceEngine.name,
             "app_lock" to s.appLockEnabled.toString(), "lock_timeout" to s.lockTimeoutSeconds.toString(), "onboarding_done" to s.onboardingDone.toString(),
             "widget_content" to s.widgetContent.name, "w_layout" to s.widgetLayout.name,
             "widget_numbers" to s.widgetShowNumbers.toString(), "widget_numbers_locked" to s.widgetShowNumbersWhenLocked.toString(),
@@ -374,6 +381,7 @@ class SettingsRepository(private val context: Context) {
             fun float(name:String,key:Preferences.Key<Float>,range:ClosedFloatingPointRange<Float>){map[name]?.toFloatOrNull()?.let{p[key]=it.coerceIn(range)}}
             fun <T : Enum<T>> enum(name: String, key: Preferences.Key<String>, values: Array<T>) { map[name]?.let { raw -> values.firstOrNull { it.name == raw }?.let { p[key] = it.name } } }
             enum("theme_mode",Keys.THEME,ThemeMode.entries.toTypedArray()); enum("palette",Keys.PALETTE,Palette.entries.toTypedArray()); enum("money_unit",Keys.MONEY_UNIT,MoneyUnit.entries.toTypedArray())
+            enum("command_voice_engine",Keys.COMMAND_VOICE_ENGINE,VoiceEngine.entries.toTypedArray())
             bool("app_lock",Keys.APP_LOCK); int("lock_timeout",Keys.LOCK_TIMEOUT,0..86400); bool("onboarding_done",Keys.ONBOARDING)
             enum("widget_content",Keys.WIDGET_CONTENT,WidgetContent.entries.toTypedArray()); enum("w_layout",Keys.W_LAYOUT,WidgetLayout.entries.toTypedArray())
             bool("widget_numbers",Keys.WIDGET_NUMBERS); bool("widget_numbers_locked",Keys.WIDGET_NUMBERS_LOCKED)

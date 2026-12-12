@@ -16,6 +16,8 @@ import ir.kharjyar.app.assets.GoldPriceService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,8 +50,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +66,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -77,6 +88,7 @@ import ir.kharjyar.app.core.nlp.SmartRecordMutationResolver
 import ir.kharjyar.app.core.nlp.SettingsCommand
 import ir.kharjyar.app.core.nlp.SettingsCommandParser
 import ir.kharjyar.app.data.prefs.Palette
+import ir.kharjyar.app.data.prefs.VoiceEngine
 import ir.kharjyar.app.core.text.Digits
 import ir.kharjyar.app.data.db.TxDirection
 import ir.kharjyar.app.ui.AppViewModel
@@ -88,6 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * ثبت سریع تراکنش با یک جمله فارسی.
@@ -118,6 +131,7 @@ internal fun transactionReady(p: ParsedTransaction): Boolean = p.isComplete && p
     (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER || p.direction == TxDirection.WITHDRAW) &&
     (!p.transferToOwn || (p.targetAccountId != null && p.targetAccountId != p.accountId))
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     val skin = LocalAppSkin.current
@@ -158,6 +172,10 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     var speechNotice by remember { mutableStateOf<String?>(null) }
     var queryLoading by remember { mutableStateOf(false) }
     var showVoiceGuide by remember { mutableStateOf(false) }
+    var showVoiceTooltip by remember { mutableStateOf(false) }
+    LaunchedEffect(showVoiceTooltip) {
+        if (showVoiceTooltip) { delay(3_000); showVoiceTooltip = false }
+    }
     val answerSpeaker = rememberVoiceAnswerSpeaker { speechNotice = "گویندهٔ فارسی آفلاین در دسترس نیست؛ پاسخ به‌صورت متنی نمایش داده شد." }
 
     val activeAccounts = accounts.filter { !it.archived }
@@ -166,18 +184,43 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     var showVoice by remember { mutableStateOf(false) }
-    fun startVoice() {
-        voiceError = null; showVoice = true
+    var selectedVoiceEngine by remember { mutableStateOf<VoiceEngine?>(null) }
+    var voiceEngineSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            // Read DataStore, not StateFlow's initial defaults, before the automatic start.
+            selectedVoiceEngine = viewModel.settingsRepo.current().commandVoiceEngine
+            showVoice = true
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { voiceError = "خواندن تنظیم موتور گفتار انجام نشد." }
     }
-    if (showVoice) VoiceCaptureDialog(
+    fun startVoice() {
+        if (selectedVoiceEngine != null && !voiceEngineSaving) { voiceError = null; showVoice = true }
+    }
+    fun selectVoiceEngine(engine: VoiceEngine) {
+        if (voiceEngineSaving || selectedVoiceEngine == engine) return
+        voiceEngineSaving = true
+        scope.launch {
+            try {
+                viewModel.settingsRepo.setCommandVoiceEngine(engine)
+                selectedVoiceEngine = engine
+                voiceError = null
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { voiceError = "ذخیره تنظیم موتور گفتار انجام نشد." }
+            finally { voiceEngineSaving = false }
+        }
+    }
+    if (showVoice && selectedVoiceEngine != null) VoiceCaptureDialog(
         onResult = { spoken ->
             showVoice = false
             input = sanitizeSpeechText(spoken)
+            parsed = null; showAccountPicker = false; showTransactionReview = false
             voiceError = null
             analyzeSpokenCommand = true
         },
         onDismiss = { showVoice = false },
-        onError = { message -> showVoice = false; voiceError = message }
+        onError = { message -> showVoice = false; voiceError = message },
+        startEngine = if (selectedVoiceEngine == VoiceEngine.SYSTEM) "system" else "vosk"
     )
 
     fun differentPalette(current:Palette):Palette {
@@ -388,6 +431,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
     }
 
     fun analyze(spoken:Boolean=false) {
+        parsed = null; showAccountPicker = false; showTransactionReview = false; saved = false; aiError = null
         autoRegisterPending = false
         voiceError = null
         if (input.length > 2000) { voiceError = "متن فرمان طولانی است؛ لطفاً کوتاه‌تر بگویید."; return }
@@ -453,7 +497,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
 
     fun analyzeWithAi(spoken:Boolean=false) {
         // Discard stale drafts before the optional auto-registration flag can observe them.
-        parsed = null
+        parsed = null; showAccountPicker = false; showTransactionReview = false; saved = false; aiError = null
         voiceError = null
         if (input.length > 2000) { autoRegisterPending = false; voiceError = "متن فرمان طولانی است؛ لطفاً کوتاه‌تر بگویید."; return }
         keyboard?.hide(); focusManager.clearFocus(force = true)
@@ -629,14 +673,51 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
 
         SkinCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text("فرمان شما",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold,color=skin.onBackdrop)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+                    Text("فرمان شما",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold,color=skin.onBackdrop)
+                    Box {
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(skin.accent.copy(alpha=.12f))
+                            .combinedClickable(role=Role.Button, onClickLabel="باز کردن راهنمای فرمان های صوتی",
+                                onLongClickLabel="نمایش راهنمای دکمه", onClick={showVoiceTooltip=false;showVoiceGuide=true},
+                                onLongClick={showVoiceTooltip=true}), contentAlignment=Alignment.Center) {
+                            Icon(Icons.Filled.HelpOutline,contentDescription="راهنمای فرمان های صوتی",tint=skin.accent,modifier=Modifier.size(24.dp))
+                        }
+                        if (showVoiceTooltip) {
+                            val offset = with(LocalDensity.current) { 52.dp.roundToPx() }
+                            Popup(alignment=Alignment.TopEnd, offset=IntOffset(0, offset), onDismissRequest={showVoiceTooltip=false}) {
+                                Surface(shape=RoundedCornerShape(10.dp), color=MaterialTheme.colorScheme.inverseSurface, shadowElevation=6.dp) {
+                                    Text("راهنمای فرمان های صوتی",modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp),
+                                        color=MaterialTheme.colorScheme.inverseOnSurface,style=MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value=input,
-                    onValueChange={input=it;saved=false},
+                    onValueChange={ value ->
+                        if (value != input) { parsed=null; showAccountPicker=false; showTransactionReview=false; draftReview=null }
+                        input=value; saved=false
+                    },
                     placeholder={Text("مثلاً: ۱۰ گرم طلا به قیمت ۵۰ میلیون خریدم")},
                     modifier=Modifier.fillMaxWidth(),minLines=3
                 )
-                PulsingVoiceButton(enabled=true) { startVoice() }
+                Text("موتور پیش‌فرض تشخیص گفتار", style=MaterialTheme.typography.titleSmall, color=skin.onBackdrop)
+                Column(Modifier.fillMaxWidth().selectableGroup()) {
+                    listOf(VoiceEngine.VOSK to "Vosk آفلاین", VoiceEngine.SYSTEM to "موتور گوشی").forEach { (engine, label) ->
+                        Row(Modifier.fillMaxWidth().selectable(selected=selectedVoiceEngine == engine,
+                            enabled=selectedVoiceEngine != null && !voiceEngineSaving, role=Role.RadioButton,
+                            onClick={selectVoiceEngine(engine)}), verticalAlignment=Alignment.CenterVertically) {
+                            RadioButton(selected=selectedVoiceEngine == engine, onClick=null,
+                                enabled=selectedVoiceEngine != null && !voiceEngineSaving)
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color=skin.onBackdrop, style=MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Text("موتور گوشی ممکن است به اینترنت نیاز داشته باشد. تغییر موتور داخل پنجرهٔ شنود فقط برای همان نوبت است.",
+                    style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.68f))
+                PulsingVoiceButton(enabled=selectedVoiceEngine != null && !voiceEngineSaving) { startVoice() }
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(skin.incomeColor))
                     Spacer(Modifier.width(6.dp))
@@ -659,18 +740,15 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         if(!settings.experimentalAiEnabled||!ExperimentalPersianAi.hasToken(context)) {
             Text("برای تشخیص هوش مصنوعی، سرویس را از تنظیمات هوش مصنوعی فعال کنید.",style=MaterialTheme.typography.labelSmall,color=skin.onBackdrop.copy(alpha=.62f))
         }
-        if(settings.aiAutoRegisterEnabled) {
-            OutlinedButton(
-                onClick={autoRegisterPending=false;analyzeWithAi()},
-                enabled=settings.experimentalAiEnabled&&ExperimentalPersianAi.hasToken(context)&&input.isNotBlank()&&!aiLoading,
-                modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)
-            ){Icon(Icons.Filled.Check,null,Modifier.size(18.dp));Spacer(Modifier.width(7.dp));Text("تشخیص و تأیید ثبت")}
-        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({analyze()},enabled=input.isNotBlank(),modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Text("تشخیص محلی ( آفلاین )") }
+            OutlinedButton({analyze()},enabled=input.isNotBlank()&&!aiLoading,modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Text("تشخیص محلی ( آفلاین )") }
             OutlinedButton({nav.navigate("smsPaste")},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Text("تحلیل پیامک بانکی") }
         }
-        OutlinedButton({showVoiceGuide=true},modifier=Modifier.fillMaxWidth()) { Text("راهنمای دستورات صوتی") }
+        Button(onClick={showTransactionReview=true},
+            enabled=parsed != null && parsedOriginal == input && !savingTransaction && !aiLoading,
+            modifier=Modifier.fillMaxWidth().height(52.dp), shape=RoundedCornerShape(14.dp)) {
+            Icon(Icons.Filled.Check,null,Modifier.size(18.dp)); Spacer(Modifier.width(7.dp)); Text("تأیید و ثبت فرمان")
+        }
         if(queryLoading) Text("در حال دریافت پاسخ…",style=MaterialTheme.typography.bodyMedium,color=skin.accent)
         voiceAnswer?.let{Text(it,color=skin.onBackdrop,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Medium)}
         speechNotice?.let{Text(it,color=skin.onBackdrop,style=MaterialTheme.typography.bodySmall)}
@@ -761,12 +839,10 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             ResultCard(
                 parsed = p,
                 unit = settings.moneyUnit,
-                readyToConfirm = transactionReady(p) && !savingTransaction,
                 onEdit = {
                     // انتقال به فرم کامل برای اصلاح دستی
                     nav.navigate("manual")
-                },
-                onConfirm = { showTransactionReview = true }
+                }
             )
         }
 
@@ -796,7 +872,11 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                 Text("نوع: $type", fontWeight = FontWeight.Bold)
                 Text("مبلغ: ${p.amountRial?.let { Money.format(it, settings.moneyUnit) } ?: "مشخص نشده"}")
                 Text("${if (p.nature == ir.kharjyar.app.data.db.TxNature.TRANSFER) "حساب مبدأ" else "حساب"}: ${p.accountTitle ?: "انتخاب نشده"}")
-                if (p.nature == ir.kharjyar.app.data.db.TxNature.TRANSFER) Text("حساب مقابل: ${if (p.transferToOwn) p.targetAccountTitle ?: "انتخاب نشده" else "حساب شخص دیگر"}")
+                activeAccounts.firstOrNull { it.id == p.accountId }?.bankName?.takeIf { it.isNotBlank() }?.let { Text("بانک حساب: $it") }
+                if (p.nature == ir.kharjyar.app.data.db.TxNature.TRANSFER) {
+                    Text("حساب مقابل: ${if (p.transferToOwn) p.targetAccountTitle ?: "انتخاب نشده" else "حساب شخص دیگر"}")
+                    if (p.transferToOwn) activeAccounts.firstOrNull { it.id == p.targetAccountId }?.bankName?.takeIf { it.isNotBlank() }?.let { Text("بانک حساب مقابل: $it") }
+                }
                 if (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER) Text("دسته‌بندی: ${p.categoryName ?: "انتخاب نشده"}")
                 Text("تاریخ: ${if (p.dateExplicit) "${p.date.year}/${p.date.month}/${p.date.day}" else "مشخص نشده"}")
                 if (p.description.isNotBlank()) Text("شرح: ${p.description}")
@@ -974,9 +1054,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
 private fun ResultCard(
     parsed: ParsedTransaction,
     unit: ir.kharjyar.app.core.money.MoneyUnit,
-    readyToConfirm: Boolean,
-    onEdit: () -> Unit,
-    onConfirm: () -> Unit
+    onEdit: () -> Unit
 ) {
     val skin = LocalAppSkin.current
     val isDeposit = parsed.direction == TxDirection.DEPOSIT
@@ -1056,21 +1134,10 @@ private fun ResultCard(
             }
 
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onConfirm,
-                    enabled = readyToConfirm,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("ثبت کن")
-                }
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("فرم کامل")
-                }
+            OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("فرم کامل")
             }
         }
     }
