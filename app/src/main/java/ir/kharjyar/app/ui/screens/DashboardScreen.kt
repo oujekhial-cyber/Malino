@@ -52,7 +52,7 @@ import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -287,14 +287,11 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
         scope.launch {
             val startedAt = android.os.SystemClock.elapsedRealtime()
             try {
-                val sms=ir.kharjyar.app.core.sms.BankBalanceRefreshService.latest(context,account,accounts.filter{!it.archived&&ir.kharjyar.app.core.sms.BankSenderResolver.sameBank(account.bankName,it.bankName)},viewModel.repo.accountDao.allSenders())
+                val sms=ir.kharjyar.app.core.sms.BankBalanceRefreshService.latest(context,account,viewModel.repo.accountDao.allOnce(),viewModel.repo.accountDao.allSenders())
                 if(sms==null){timedMessage("پیام بانکی منطبق با شماره این حساب پیدا نشد");return@launch}
-                viewModel.repo.db.bankBalanceSnapshotDao().upsert(ir.kharjyar.app.data.db.BankBalanceSnapshotEntity(account.id,sms.balanceRial,sms.occurredAt,sms.smsId))
-                val estimated=ir.kharjyar.app.core.balance.AccountBalance.estimate(account,viewModel.repo.txDao.allOnce()).rial
-                if(estimated!=null&&estimated==sms.balanceRial){
-                    greenBalanceAccounts=greenBalanceAccounts+account.id;timedMessage("موجودی بروز شد")
-                    launch{kotlinx.coroutines.delay(30_000);greenBalanceAccounts=greenBalanceAccounts-account.id}
-                }else timedMessage("موجودی مغایرت دارد")
+                viewModel.repo.saveBalanceSnapshotIfNewer(account.id,sms)
+                // The SMS is a historical snapshot, not necessarily comparable with today's program balance.
+                timedMessage("آخرین مانده پیامکی پیدا شد")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -662,7 +659,8 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                             val accSum = rangeSummary(account.id)
                             val isCash = account.accountType == ir.kharjyar.app.data.db.AccountType.CASH
                             val bankSnapshot = bankBalances.firstOrNull { it.accountId == account.id }
-                            val hasDiscrepancy = est.rial != null && bankSnapshot != null && est.rial != bankSnapshot.balanceRial
+                            // Historical SMS balance and current app balance are not necessarily from the same time.
+                            val hasDiscrepancy = false
                             // رنگ متن روی کارت، مثل خود BankCard از روشنایی رنگ حساب می‌آید
                             val onCard = if (account.accountType == ir.kharjyar.app.data.db.AccountType.CASH) Color.White else if (Color(account.colorArgb).luminance() > 0.55f) Color(0xFF14121A) else Color.White
                             BankCard(
@@ -1002,10 +1000,10 @@ private fun AccountBelowCardPanel(
                 .clickable(enabled=hasDiscrepancy,onClick=onDiscrepancy).padding(start=9.dp,end=4.dp,top=3.dp,bottom=3.dp),
             verticalAlignment=Alignment.CenterVertically
         ) {
-            Icon(if(hasDiscrepancy)Icons.Filled.WarningAmber else Icons.Filled.Verified,null,tint=if(hasDiscrepancy)Color(0xFFFFB1B8)else Color(0xFF82E6B1),modifier=Modifier.size(18.dp))
+            Icon(if(hasDiscrepancy)Icons.Filled.WarningAmber else Icons.Filled.Info,null,tint=if(hasDiscrepancy)Color(0xFFFFB1B8)else Color(0xFFB5DDFC),modifier=Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                (when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";!appBalanceKnown->"مانده برنامه نامشخص است";else->"مانده‌ها بدون مغایرت هستند"}) +
+                (when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";!appBalanceKnown->"مانده برنامه نامشخص است";else->"مانده پیامکی مربوط به زمان دریافت پیام است"}) +
                     (smsDate?.let { "\nمنبع: پیامک بانک، $it" } ?: ""),
                 style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color.White,
                 modifier=Modifier.weight(1f),maxLines=2

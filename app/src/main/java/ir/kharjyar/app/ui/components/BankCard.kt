@@ -244,7 +244,7 @@ fun BankCard(
             }
         }
 
-    Column(
+    if (showingFront) Column(
         modifier = Modifier
             .matchParentSize()
             .padding(16.dp)
@@ -345,7 +345,7 @@ fun BankCard(
         // جزئیات کامل روی پشت کارت نمایش داده می‌شوند.
     }
 
-    Column(
+    if (!showingFront) Column(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {

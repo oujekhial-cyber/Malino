@@ -32,6 +32,6 @@ class PostTransactionSmsBalanceRefreshGuardTest {
         assertTrue(dashboard.contains("AccountBalanceTile(\"مانده برنامه\",appBalance"))
         assertTrue(dashboard.contains("AccountBalanceTile(\"مانده پیامکی\",smsBalance?:\"ثبت نشده\""))
         assertTrue(dashboard.contains("مغایرت: \${discrepancy?:\"نیازمند بررسی\"}"))
-        assertTrue(dashboard.contains("مانده‌ها بدون مغایرت هستند"))
+        assertTrue(dashboard.contains("مانده پیامکی مربوط به زمان دریافت پیام است"))
     }
 }

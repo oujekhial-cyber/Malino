@@ -693,10 +693,17 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
             val accounts = accountDao.allOnce()
             val mappings = accountDao.allSenders()
             val sms = BankBalanceRefreshService.latest(appContext, account, accounts, mappings) ?: return@runCatching
+            saveBalanceSnapshotIfNewer(account.id, sms)
+
+        }
+    }
+
+    suspend fun saveBalanceSnapshotIfNewer(accountId: Long, sms: ir.kharjyar.app.core.sms.LatestAccountBalanceSms) {
+        db.withTransaction {
             val dao = db.bankBalanceSnapshotDao()
-            val previous = dao.byAccount(account.id)
+            val previous = dao.byAccount(accountId)
             if (previous == null || sms.occurredAt >= previous.messageAt) {
-                dao.upsert(BankBalanceSnapshotEntity(account.id, sms.balanceRial, sms.occurredAt, sms.smsId))
+                dao.upsert(BankBalanceSnapshotEntity(accountId, sms.balanceRial, sms.occurredAt, sms.smsId))
             }
         }
     }
