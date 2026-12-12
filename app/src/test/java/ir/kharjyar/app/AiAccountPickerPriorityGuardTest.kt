@@ -8,7 +8,7 @@ class AiAccountPickerPriorityGuardTest {
     private val quick=File("src/main/java/ir/kharjyar/app/ui/screens/QuickAddScreen.kt").readText()
 
     @Test fun `missing account opens an explicit popup and applies selection`() {
-        assertTrue(quick.contains("showAccountPicker = result.accountId == null"))
+        assertTrue(quick.contains("showAccountPicker = !spoken && result.accountId == null"))
         assertTrue(quick.contains("AlertDialog("))
         assertTrue(quick.contains("واریز به کدام حساب؟"))
         assertTrue(quick.contains("برداشت از کدام حساب؟"))
