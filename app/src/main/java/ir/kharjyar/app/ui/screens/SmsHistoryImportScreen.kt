@@ -43,17 +43,21 @@ val restored=savedSession?.takeIf{it.accountId==initialAccountId};var fromDate b
  }
  suspend fun read(){val selectedBank=bank?:return;val bankAccounts=accounts.filter{!it.archived&&it.bankName==selectedBank};val mappings=vm.repo.accountDao.allSenders().filter{m->bankAccounts.any{it.id==m.accountId}};val senderSet=mappings.map{AccountMatcher.normalizeSender(it.sender)}.toSet();val matchables=bankAccounts.map{MatchableAccount(it.id,it.maskedNumber,it.accountNumber,it.iban,it.cardNumber)};val from=PersianDate.toMillis(fromDate,fromH,fromM);val to=PersianDate.toMillis(toDate,toH,toM)+59999
   items=withContext(Dispatchers.IO){val out=mutableListOf<ReconcilePhoneSms>();context.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI,arrayOf("_id","address","body","date"),"date BETWEEN ? AND ?",arrayOf(from.toString(),to.toString()),"date ASC")?.use{c->while(c.moveToNext()){val id=c.getLong(0);val sender=c.getString(1)?:"";val body=c.getString(2)?:"";val at=c.getLong(3);if(SmsClassifier.isOtp(body)||SmsClassifier.classify(body)==SmsKind.NON_FINANCIAL)continue;val extraction=Extractor.autoExtract(body);if(extraction.amountRial==null||extraction.directionEnum()==ExtractedDirection.UNKNOWN)continue;val senderNormalized=AccountMatcher.normalizeSender(sender);val senderAccountIds=mappings.filter{AccountMatcher.normalizeSender(it.sender)==senderNormalized}.map{it.accountId}.distinct();val numberAccountId=(AccountNumberMatcher.match(body,matchables) as? AccountMatch.Single)?.accountId;val aid=numberAccountId?:senderAccountIds.singleOrNull();if(accountFilter!=null&&aid!=accountFilter)continue;val mappedSender=senderNormalized in senderSet;val inferredBank=BankSenderResolver.bankName(sender);val bankSender=inferredBank!=null&&BankSenderResolver.sameBank(selectedBank,inferredBank);val bankInBody=selectedBank.isNotBlank()&&Digits.normalizeForMatch(body).contains(Digits.normalizeForMatch(selectedBank));if(!mappedSender&&!bankSender&&!bankInBody)continue;out+=ReconcilePhoneSms(id,sender,body,at,aid,extraction)}};out.sortedBy{it.extraction.occurredAtMillis?:it.at}}
-  val feePercent=vm.settingsRepo.current().bankFeePercent
-  items.groupBy{it.accountId}.forEach { (aid,list) -> if(aid!=null) {
-   list.filter{it.extraction.balanceRial!=null}.maxByOrNull{it.extraction.occurredAtMillis?:it.at}?.let { sms ->
-    val bankBalance=sms.extraction.balanceRial!!;val at=sms.extraction.occurredAtMillis?:sms.at
-    vm.repo.db.bankBalanceSnapshotDao().upsert(BankBalanceSnapshotEntity(aid,bankBalance,at,sms.id))
-    val account=accounts.firstOrNull{it.id==aid};val txs=vm.repo.txDao.allOnce();val estimated=account?.let{ir.kharjyar.app.core.balance.AccountBalance.estimate(it,txs).rial}
-    val diff=if(estimated!=null)estimated-bankBalance else 0L;val base=list.maxOfOrNull{it.extraction.amountRial?:0L}?:0L;val maxFee=(base.toDouble()*feePercent/100.0).toLong()
-    val duplicate=txs.any{it.accountId==aid&&it.description=="کارمزد بانکی خودکار"&&it.amountRial==diff&&kotlin.math.abs(it.occurredAt-at)<86_400_000L}
-    if(diff>0&&diff<=maxFee&&!duplicate)vm.repo.txDao.insert(TransactionEntity(accountId=aid,amountRial=diff,direction=TxDirection.WITHDRAW,nature=TxNature.EXPENSE,description="کارمزد بانکی خودکار",occurredAt=at,recordedAt=System.currentTimeMillis(),source=TxSource.SMS,status=TxStatus.CONFIRMED))
+  // A historical snapshot must never overwrite a newer stored bank balance. A small
+  // difference is not proof of a fee, so reading messages never creates a transaction.
+  val allAccounts = vm.repo.accountDao.allOnce()
+  val balanceMatchables = allAccounts.map { MatchableAccount(it.id, it.maskedNumber, it.accountNumber, it.iban, it.cardNumber) }
+  val balanceMappings = vm.repo.accountDao.allSenders().map { SenderMapping(it.id, it.accountId, it.sender, it.identifierHint) }
+  fun snapshotTime(sms: ReconcilePhoneSms): Long = sms.extraction.occurredAtMillis?.takeIf { it in 1..sms.at + 86_400_000L } ?: sms.at
+  items.groupBy { it.accountId }.forEach { (aid, list) ->
+   if (aid != null) list.filter { sms ->
+    sms.extraction.balanceRial != null &&
+     (BalanceSmsAccountResolver.resolve(sms.sender, sms.body, balanceMatchables, balanceMappings) as? AccountMatch.Single)?.accountId == aid
+   }.maxByOrNull(::snapshotTime)?.let { sms ->
+    vm.repo.saveBalanceSnapshotIfNewer(aid, LatestAccountBalanceSms(
+     sms.id, sms.sender, sms.body, sms.at, snapshotTime(sms), requireNotNull(sms.extraction.balanceRial)))
    }
-  }}
+  }
  }
  fun load(){scope.launch{read()}}
  val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){if(it)load()}

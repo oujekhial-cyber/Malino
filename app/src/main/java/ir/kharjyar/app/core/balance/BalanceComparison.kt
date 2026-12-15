@@ -8,3 +8,10 @@ fun compareBalances(programRial: Long?, smsRial: Long?): BalanceComparison = whe
     programRial == smsRial -> BalanceComparison.MATCH
     else -> BalanceComparison.MISMATCH
 }
+
+/** Direction is based on comparison, not subtraction, so even extreme values cannot overflow. */
+fun balanceDifferenceDirection(programRial: Long?, smsRial: Long?): String? = when {
+    programRial == null || smsRial == null || programRial == smsRial -> null
+    programRial > smsRial -> "مانده برآوردی برنامه بیشتر از مانده پیامکی است"
+    else -> "مانده برآوردی برنامه کمتر از مانده پیامکی است"
+}

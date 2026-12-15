@@ -5,9 +5,22 @@ import ir.kharjyar.app.core.text.Digits
 /** مسیریاب قطعی و آفلاین فرمان‌ها؛ عبارت‌های مسیریابی هیچ‌گاه به سرویس آنلاین فرستاده نمی‌شوند. */
 object AppCommandRouter {
     private val commands = listOf(
+        listOf("درباره ما", "درباره برنامه", "درباره خرج یار") to "settings/about",
+        listOf("دستیار هوشمند آزمایشی", "دستیار آزمایشی", "تنظیمات هوش مصنوعی") to "settings/experimentalAi",
+        listOf("حریم خصوصی", "تنظیمات حریم خصوصی") to "settings/privacy",
+        listOf("امنیت", "تنظیمات امنیت") to "settings/security",
+        listOf("مدیریت فرستنده ها", "تنظیمات فرستنده ها") to "settings/senders",
+        listOf("مجوزها و اعلان ها", "مجوزها", "دسترسی ها") to "settings/permissions",
+        listOf("نمایش اعداد و واحد پول", "نمایش اعداد", "تنظیمات اعداد", "تنظیمات واحد پول", "کارمزد بانکی") to "settings/numbers",
+        listOf("مدیریت حساب", "تنظیمات حساب") to "settings/account",
+        listOf("قالب ها", "تنظیمات قالب", "تنظیمات ظاهر", "قالب برنامه") to "settings/appearance",
+        listOf("پیامک های تبلیغاتی", "فرستنده های مسدود", "فرستنده مسدود") to "blockedSenders",
+        listOf("اعلان ها", "اعلان های برنامه", "مرکز اعلان ها") to "notifications",
+        listOf("ثبت هوشمند", "مرکز فرمان هوشمند") to "quickAdd",
+        listOf("ثبت دستی", "ثبت تراکنش") to "manual",
         listOf("تنظیمات ویجت", "تنظیم ویجت", "ویجت") to "widgetSettings",
         listOf("تقویم مالی", "تقویم") to "financialCalendar",
-        listOf("جستجو", "جست و جو", "جست وجو") to "globalSearch",
+        listOf("جستجو", "جست و جو", "جست و جوی سراسری", "جست وجو") to "globalSearch",
         listOf("سطل زباله", "زباله دان", "حذف شده ها") to "trash",
         listOf("پیامک بانکی", "پیامک ها", "پیامک") to "review",
         listOf("فرستنده مسدود", "فرستنده های مسدود") to "blockedSenders",
@@ -60,10 +73,35 @@ object AppCommandRouter {
         }
     }
 
-    fun route(text: String): String? {
-        val normalized = Digits.normalizeForMatch(text).replace('‌',' ')
+    /** Ambiguous destinations are returned separately; callers must ask instead of guessing. */
+    fun navigationOptions(text: String): List<String> {
+        val normalized = Digits.normalizeForMatch(text).replace('‌',' ').replace(Regex("\\s+"), " ").trim()
         val navigationIntent = listOf("باز کن", "بازش کن", "برو", "نشان بده", "نشون بده", "نمایش بده", "لیست کن", "فهرست").any(normalized::contains)
-        if (!navigationIntent) return null
-        return commands.firstOrNull { (words, _) -> words.any { normalized.contains(Digits.normalizeForMatch(it)) } }?.second
+        if (!navigationIntent) return emptyList()
+        // A mixed command must not be partially executed as navigation.
+        if (listOf("ثبت کن", "حذف کن", "ویرایش کن", "خریدم", "فروختم", "انتقال بده", "پرداخت کن", "پاک کن", "تغییر بده", "ثبت کردم", "انتقال دادم").any(normalized::contains)) return emptyList()
+        data class Hit(val route: String, val start: Int, val end: Int)
+        val hits = commands.flatMap { (words, route) -> words.flatMap { word ->
+            val phrase = Digits.normalizeForMatch(word).replace('‌',' ')
+            Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(phrase) + "(?![\\p{L}\\p{N}])")
+                .findAll(normalized).map { Hit(route, it.range.first, it.range.last + 1) }.toList()
+        } }
+        val specific = hits.filter { hit -> hits.none { other ->
+            other.start <= hit.start && other.end >= hit.end && (other.start < hit.start || other.end > hit.end)
+        } }.map { it.route }.distinct()
+        // "تنظیمات امنیت" is a single destination, not both the settings root and security.
+        return if (specific.any { it.startsWith("settings/") || it == "widgetSettings" }) specific.filterNot { it == "settings" } else specific
+    }
+
+    fun route(text: String): String? = navigationOptions(text).singleOrNull()
+
+    fun routeLabel(route: String): String = when (route) {
+        "checks" -> "چک‌ها"; "debts" -> "بدهی و طلب"; "loans" -> "وام و اقساط"
+        "settings/appearance" -> "قالب‌ها"; "settings/account" -> "مدیریت حساب"
+        "settings/numbers" -> "نمایش اعداد و واحد پول"; "settings/permissions" -> "مجوزها و اعلان‌ها"
+        "settings/security" -> "امنیت"; "settings/senders" -> "فرستنده‌ها"; "settings/privacy" -> "حریم خصوصی"
+        "settings/experimentalAi" -> "دستیار هوشمند آزمایشی"; "settings/about" -> "درباره ما"
+        "widgetSettings" -> "تنظیمات ویجت"; "settings" -> "تنظیمات"
+        else -> commands.firstOrNull { it.second == route }?.first?.firstOrNull() ?: route
     }
 }

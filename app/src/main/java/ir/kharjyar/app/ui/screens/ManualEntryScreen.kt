@@ -57,8 +57,8 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
    if(active.isEmpty()){Text("برای ثبت تراکنش ابتدا یک حساب اضافه کنید.",color=MaterialTheme.colorScheme.error);Button({nav.navigate("accountEdit/0")}){Text("افزودن حساب")}}
    else{
     Text("اطلاعات اصلی",fontWeight=FontWeight.Bold,color=tint)
-    AmountTextField(value=amountText,onValueChange={amountText=it;error=null},label="مبلغ",unit=settings.moneyUnit,supportingText=Money.inputToRial(amountText,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)},modifier=Modifier.fillMaxWidth())
     AccountPicker(active,accountId){accountId=it;error=null}
+    AmountTextField(value=amountText,onValueChange={amountText=it;error=null},label="مبلغ",unit=settings.moneyUnit,supportingText=Money.inputToRial(amountText,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)},modifier=Modifier.fillMaxWidth())
     if(presetTransfer||nature==TxNature.TRANSFER){
      val incoming=direction==TxDirection.DEPOSIT
      Text("دسته‌بندی خودکار: ${if(incoming) "انتقال از حساب دیگر" else "انتقال به حساب دیگر"}", style=MaterialTheme.typography.bodySmall)

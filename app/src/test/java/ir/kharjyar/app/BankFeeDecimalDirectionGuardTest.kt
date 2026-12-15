@@ -11,6 +11,8 @@ class BankFeeDecimalDirectionGuardTest {
   assertTrue(prefs.contains("val bankFeePercent: Float"))
   assertTrue(prefs.contains("floatPreferencesKey(\"bank_fee_percent_decimal\")"))
   assertTrue(prefs.contains("BANK_FEE_PERCENT_LEGACY"))
-  assertTrue(import.contains("base.toDouble()*feePercent/100.0"))
+  assertTrue(!import.contains("base.toDouble()*feePercent/100.0"))
+  assertTrue(!import.contains("کارمزد بانکی خودکار"))
+  assertTrue(import.contains("saveBalanceSnapshotIfNewer"))
  }
 }

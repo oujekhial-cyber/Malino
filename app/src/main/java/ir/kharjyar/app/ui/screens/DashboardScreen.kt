@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
+import ir.kharjyar.app.core.balance.balanceDifferenceDirection
 import ir.kharjyar.app.core.balance.BalanceComparison
 import ir.kharjyar.app.core.balance.compareBalances
 import androidx.compose.foundation.background
@@ -292,7 +293,8 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             showHomeVoice = false
             val command = HomeVoiceSettingsPolicy.parse(spoken)
             if (command == null) {
-                scope.launch { snackbar.showSnackbar("منظورت را متوجه نشدم، دوباره بفرمایید") }
+                viewModel.prepareHomeVoiceCommand(spoken)
+                nav.navigate("quickAdd")
             } else scope.launch {
                 try {
                     when (command) {
@@ -875,6 +877,7 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
                                     smsDate = bankSnapshot?.let { PersianDate.formatDateTime(it.messageAt) },
                                     appBalanceKnown = est.rial != null,
                                     discrepancy = bankSnapshot?.takeIf{hasDiscrepancy&&est.rial!=null}?.let{if (amountVisible) Money.formatDifference(est.rial!!,it.balanceRial,settings.moneyUnit) else "••••••"},
+                                    discrepancyDirection = if (amountVisible && hasDiscrepancy) balanceDifferenceDirection(est.rial, bankSnapshot?.balanceRial) else null,
                                     hasDiscrepancy = hasDiscrepancy,
                                     isCash = isCash,
                                     refreshing = account.id in refreshingBalanceAccounts,
@@ -1094,7 +1097,7 @@ private fun HomeVoiceShortcut(accent: Color, onClick: () -> Unit) {
 @Composable
 private fun AccountBelowCardPanel(
     income:String, expense:String, incomeColor:Color, expenseColor:Color,
-    appBalance:String, smsBalance:String?, smsDate:String?, appBalanceKnown:Boolean, discrepancy:String?, hasDiscrepancy:Boolean,
+    appBalance:String, smsBalance:String?, smsDate:String?, appBalanceKnown:Boolean, discrepancy:String?, discrepancyDirection:String?, hasDiscrepancy:Boolean,
     isCash:Boolean, refreshing:Boolean, incomeSelected:Boolean, expenseSelected:Boolean,
     onIncome:()->Unit, onExpense:()->Unit, onDiscrepancy:()->Unit, onRefresh:()->Unit
 ) {
@@ -1113,10 +1116,10 @@ private fun AccountBelowCardPanel(
             Icon(if(hasDiscrepancy)Icons.Filled.WarningAmber else Icons.Filled.Info,null,tint=if(hasDiscrepancy)Color(0xFFFFB1B8)else Color(0xFFB5DDFC),modifier=Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                (when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";!appBalanceKnown->"مانده برنامه نامشخص است";else->"مانده پیامکی مربوط به زمان دریافت پیام است"}) +
+                (when{hasDiscrepancy->"مغایرت: ${discrepancy?:"نیازمند بررسی"}${discrepancyDirection?.let { "\n$it" } ?: ""}";smsBalance==null->"برای استعلام مانده پیامکی، بروزرسانی کنید";!appBalanceKnown->"مانده برنامه نامشخص است";else->"مانده پیامکی مربوط به زمان دریافت پیام است"}) +
                     (smsDate?.let { "\nمنبع: پیامک بانک، $it" } ?: ""),
                 style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold,color=Color.White,
-                modifier=Modifier.weight(1f),maxLines=2
+                modifier=Modifier.weight(1f),maxLines=4
             )
             TextButton(onClick=onRefresh,enabled=!refreshing,contentPadding=PaddingValues(horizontal=7.dp,vertical=2.dp)){
                 val rotation = if (refreshing) {

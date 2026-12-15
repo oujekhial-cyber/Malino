@@ -103,6 +103,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 
 /**
@@ -206,14 +208,32 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         followUpSequence++
         return true
     }
+    val homeVoiceCommand = remember { viewModel.takeHomeVoiceCommand() }
+    var commandFromHome by remember { mutableStateOf(homeVoiceCommand != null) }
+    var navigationChoices by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedVoiceEngine by remember { mutableStateOf<VoiceEngine?>(null) }
     var voiceEngineSaving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
             // Read DataStore, not StateFlow's initial defaults, before the automatic start.
             selectedVoiceEngine = viewModel.settingsRepo.current().commandVoiceEngine
-            showVoice = true
-        } catch (cancelled: CancellationException) { throw cancelled }
+            if (homeVoiceCommand == null) showVoice = true
+            else {
+                // Wait for the shared eagerly loaded account/category state, including a genuinely empty database.
+                withTimeout(5_000) {
+                    val loadedAccounts = viewModel.repo.accountDao.allOnce()
+                    val loadedCategories = viewModel.repo.categoryDao.allOnce()
+                    val loadedSettings = viewModel.settingsRepo.current()
+                    viewModel.accounts.first { it.toSet() == loadedAccounts.toSet() }
+                    viewModel.categories.first { it.toSet() == loadedCategories.toSet() }
+                    viewModel.settings.first { it == loadedSettings }
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+                input = sanitizeSpeechText(homeVoiceCommand)
+                analyzeSpokenCommand = true
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) { voiceError = "آماده‌سازی اطلاعات فرمان انجام نشد؛ دوباره تلاش کنید." }
+          catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { voiceError = "خواندن تنظیم موتور گفتار انجام نشد." }
     }
     fun startVoice() {
@@ -249,6 +269,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     if (!startFollowUp(updated)) showTransactionReview = true
                 }
             } else {
+                commandFromHome = false
                 input = sanitizeSpeechText(spoken)
                 parsed = null; showAccountPicker = false; showTransactionReview = false
                 voiceError = null
@@ -408,6 +429,12 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
         draftReview = FinancialDraftReview.Obligation(draft, route, input)
     }
     val offlineCommands = remember { ir.kharjyar.commands.PersianCommandEngine() }
+    fun handleNavigation(): Boolean {
+        val choices = AppCommandRouter.navigationOptions(input)
+        if (choices.isEmpty()) return false
+        if (choices.size == 1) nav.navigate(choices.single()) else navigationChoices = choices
+        return true
+    }
     // Dispatch to existing settings and supported draft flows; never commit financial data here.
     fun handleOfflineCatalog(spoken: Boolean): Boolean {
         val result = offlineCommands.interpret(input)
@@ -489,6 +516,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                 return
             }
         }
+        if (!offlineCommands.hasQuestionContext(input) && handleNavigation()) return
         if (offlineCommands.interpret(input) is ir.kharjyar.commands.CommandResult.Ambiguous) {
             autoRegisterPending = false
             voiceError = "فرمان چند معنی دارد؛ لطفاً دقیق‌تر بگویید."
@@ -526,6 +554,12 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
             categories = categories.map { ParserCategory(it.id, it.name) },
             defaultUnit = settings.moneyUnit
         )
+        if (commandFromHome && result.amountRial == null && result.warnings.any { it.contains("نوع تراکنش مشخص نبود") }) {
+            commandFromHome = false
+            voiceError = "فرمان شناخته نشد؛ دوباره واضح‌تر بگویید."
+            return
+        }
+        commandFromHome = false
         parsed = result
         parsedOriginal = input
         if (!spoken || !startFollowUp(result)) showTransactionReview = true
@@ -552,6 +586,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                 return
             }
         }
+        if (!offlineCommands.hasQuestionContext(input) && handleNavigation()) return
         if (offlineCommands.interpret(input) is ir.kharjyar.commands.CommandResult.Ambiguous) {
             autoRegisterPending = false
             voiceError = "فرمان چند معنی دارد؛ لطفاً دقیق‌تر بگویید."
@@ -897,6 +932,16 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
 
         Spacer(Modifier.height(90.dp))
     }
+
+    if (navigationChoices.isNotEmpty()) AlertDialog(
+        onDismissRequest = { navigationChoices = emptyList() },
+        title = { Text("کدام صفحه باز شود؟") },
+        text = { Column { navigationChoices.forEach { route ->
+            TextButton(onClick = { navigationChoices = emptyList(); nav.navigate(route) }) { Text(AppCommandRouter.routeLabel(route)) }
+        } } },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { navigationChoices = emptyList() }) { Text("انصراف") } }
+    )
 
     if (showTransactionReview) parsed?.let { p ->
         val ready = transactionReady(p)

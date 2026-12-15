@@ -103,7 +103,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     var smsGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
     }
-    var showAbout by remember { mutableStateOf(false) }
+    var showAbout by remember(section) { mutableStateOf(section == "about") }
     var notifGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
@@ -343,7 +343,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "درصد اعلام‌شده بانک مرکزی یا بانک خود را دستی وارد کنید. خرج‌یار فقط اختلاف‌های کوچک تا این درصد از مبلغ تراکنش را به‌عنوان کارمزد احتمالی ثبت می‌کند. مقدار صفر، تشخیص خودکار کارمزد را غیرفعال می‌کند.",
+                "این درصد ذخیره می‌شود اما در حال حاضر در محاسبه مانده یا ثبت خودکار کارمزد استفاده نمی‌شود. مغایرت به‌تنهایی اثبات کارمزد نیست؛ کارمزد واقعی را پس از بررسی پیامک یا صورتحساب ثبت کنید. تراکنش‌های قبلی با شرح «کارمزد بانکی خودکار» را هم بررسی کنید؛ هیچ تراکنشی خودکار حذف نشده است.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -485,7 +485,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
     }
     if (showAbout) {
         AlertDialog(
-            onDismissRequest = { showAbout = false },
+            onDismissRequest = { showAbout = false; if (section == "about") nav.popBackStack() },
             title = { Text("درباره خرج‌یار") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ContactRow(Icons.Filled.Email, "ایمیل", "fasasoftrrr@gmail.com") {
@@ -497,7 +497,7 @@ fun SettingsScreen(viewModel: AppViewModel, nav: NavHostController, section: Str
                 Text("نسخه ۱.۰.۰")
                 Text("حریم خصوصی: اطلاعات مالی، پیامک‌ها، تصاویر چک و دفتر بدهی در فضای خصوصی و رمزنگاری‌شده برنامه نگهداری می‌شوند. هیچ داده مالی برای سازنده ارسال نمی‌شود. تشخیص گفتار با اجازه میکروفون توسط سرویس گوشی انجام می‌شود و ممکن است اینترنت لازم داشته باشد.", style = MaterialTheme.typography.bodySmall)
             } },
-            confirmButton = { TextButton({ showAbout = false }) { Text("بستن") } }
+            confirmButton = { TextButton({ showAbout = false; if (section == "about") nav.popBackStack() }) { Text("بستن") } }
         )
     }
 }

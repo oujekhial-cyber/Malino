@@ -2,6 +2,8 @@ package ir.kharjyar.app
 
 import ir.kharjyar.app.core.balance.BalanceComparison
 import ir.kharjyar.app.core.balance.compareBalances
+import ir.kharjyar.app.core.balance.balanceDifferenceDirection
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
@@ -20,6 +22,13 @@ class BalanceComparisonTest {
         assertEquals(BalanceComparison.UNKNOWN, compareBalances(null, 0))
         assertEquals(BalanceComparison.UNKNOWN, compareBalances(0, null))
         assertEquals(BalanceComparison.UNKNOWN, compareBalances(null, null))
+    }
+    @Test fun directionIsCorrectWithoutOverflow() {
+        assertEquals("مانده برآوردی برنامه بیشتر از مانده پیامکی است", balanceDifferenceDirection(101, 100))
+        assertEquals("مانده برآوردی برنامه کمتر از مانده پیامکی است", balanceDifferenceDirection(99, 100))
+        assertEquals("مانده برآوردی برنامه بیشتر از مانده پیامکی است", balanceDifferenceDirection(Long.MAX_VALUE, Long.MIN_VALUE))
+        assertNull(balanceDifferenceDirection(null, 100))
+        assertNull(balanceDifferenceDirection(100, 100))
     }
     @Test fun refreshReadsPersistedSnapshotAndUsesIndependentTimers() {
         val dashboard = File("src/main/java/ir/kharjyar/app/ui/screens/DashboardScreen.kt").readText()

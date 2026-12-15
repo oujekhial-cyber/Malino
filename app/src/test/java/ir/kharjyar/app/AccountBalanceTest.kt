@@ -163,4 +163,13 @@ class AccountBalanceTest {
         assertEquals(1_000L, AccountBalance.estimate(anchored, transactions.filter { it.id != 2L }).rial)
     }
 
+    @Test fun accountBalanceDoesNotApplyImplicitPercentageOrCrossAccountTransfers() {
+        val from = account(initial = 100_000, at = 0)
+        val outgoing = tx(1, 30_000, TxDirection.WITHDRAW, 200).copy(nature = ir.kharjyar.app.data.db.TxNature.TRANSFER)
+        val incomingOtherAccount = tx(2, 30_000, TxDirection.DEPOSIT, 200, accountId = 2).copy(nature = ir.kharjyar.app.data.db.TxNature.TRANSFER)
+        assertEquals(70_000L, AccountBalance.estimate(from, listOf(outgoing, incomingOtherAccount)).rial)
+        assertEquals(100_000L, AccountBalance.estimate(from, emptyList()).rial)
+        assertEquals(100_000L, AccountBalance.estimate(from, listOf(outgoing.copy(deletedAt = 300))).rial)
+    }
+
 }

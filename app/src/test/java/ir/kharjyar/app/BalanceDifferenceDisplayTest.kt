@@ -33,5 +33,7 @@ class BalanceDifferenceDisplayTest {
         assertTrue(dashboard.contains("Money.comparisonDisplayUnit(est.rial, bankSnapshot?.balanceRial, settings.moneyUnit)"))
         assertTrue(dashboard.contains("Money.formatDifference(est.rial!!,it.balanceRial,settings.moneyUnit) else \"••••••\""))
         assertFalse(dashboard.contains("kotlin.math.abs(est.rial!!-it.balanceRial)"))
+        assertTrue(dashboard.contains("if (amountVisible && hasDiscrepancy) balanceDifferenceDirection"))
+        assertTrue(dashboard.contains("discrepancyDirection?.let"))
     }
 }

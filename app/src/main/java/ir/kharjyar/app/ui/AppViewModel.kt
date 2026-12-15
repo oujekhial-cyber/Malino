@@ -79,6 +79,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ?:TransactionFilterSession(settings.value.defaultAccountId,year,month)).copy(year=year,month=month)
     }
 
+    // Ephemeral handoff only; the shared command center owns interpretation and financial review.
+    private var pendingHomeVoiceCommand: String? = null
+    fun prepareHomeVoiceCommand(text: String) { pendingHomeVoiceCommand = text }
+    fun takeHomeVoiceCommand(): String? = pendingHomeVoiceCommand.also { pendingHomeVoiceCommand = null }
+
     private val _pendingFeatureCommand = MutableStateFlow<PendingFeatureCommand?>(null)
     val pendingFeatureCommand: StateFlow<PendingFeatureCommand?> = _pendingFeatureCommand
     fun prepareFeatureCommand(command: PendingFeatureCommand) { _pendingFeatureCommand.value = command }
