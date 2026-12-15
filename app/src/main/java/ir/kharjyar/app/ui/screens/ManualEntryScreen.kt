@@ -37,7 +37,7 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
  var counterpartChoice by remember { mutableStateOf(CounterpartChoice.LATER) }; var existingCounterpartId by remember { mutableStateOf<Long?>(null) }
  val now=remember{PersianDate.nowHourMinute()};var date by remember{mutableStateOf(PersianDate.today())};var hour by remember{mutableStateOf(now.first)};var minute by remember{mutableStateOf(now.second)}
  LaunchedEffect(active,defaultAccount){if(accountId==null)accountId=defaultAccount?.id?.takeIf{id->active.any{it.id==id}}?:active.firstOrNull()?.id}
- val tint=when{presetTransfer->skin.accent;direction==TxDirection.DEPOSIT->skin.incomeColor;else->skin.expenseColor}
+ val tint=if(direction==TxDirection.DEPOSIT) skin.incomeColor else skin.expenseColor
  Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
   Column(verticalArrangement=Arrangement.spacedBy(3.dp)){Text(if(presetTransfer)"انتقال وجه" else "ثبت تراکنش",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Black);Text("فقط مبلغ و حساب را وارد کنید؛ بقیه موارد اختیاری‌اند.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
   OutlinedButton(
@@ -61,6 +61,7 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
     AccountPicker(active,accountId){accountId=it;error=null}
     if(presetTransfer||nature==TxNature.TRANSFER){
      val incoming=direction==TxDirection.DEPOSIT
+     Text("دسته‌بندی خودکار: ${if(incoming) "انتقال از حساب دیگر" else "انتقال به حساب دیگر"}", style=MaterialTheme.typography.bodySmall)
      ComboBox(label=if(incoming)"انتقال از" else "انتقال به",options=listOf(true,false),selected=transferToOwn,labelOf={if(it)"یکی از حساب‌های خودم" else "حساب شخص دیگر"},onSelect={transferToOwn=it;targetAccountId=null})
      if(transferToOwn) TransferCounterpartPicker(active, allTx, accountId, null,
       Money.inputToRial(amountText,settings.moneyUnit), direction, counterpartChoice,

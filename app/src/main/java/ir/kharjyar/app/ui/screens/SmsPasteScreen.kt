@@ -75,6 +75,8 @@ fun SmsPasteScreen(viewModel: AppViewModel, nav: NavHostController) {
             NaturePicker(nature=nature,direction=direction,onNature={nature=it;categoryId=null},onDirection={},showDirection=false)
             if(nature!=TxNature.TRANSFER){
                 CategoryPicker(categories=ir.kharjyar.app.core.category.categoriesByUsage(categories,allTransactions),selectedId=categoryId,nature=nature,onCreate={name->scope.launch{categoryId=viewModel.repo.categoryDao.insert(ir.kharjyar.app.data.db.CategoryEntity(name=name,colorArgb=0xFF6C8AE4))}}){categoryId=it}
+            } else {
+                Text("دسته‌بندی خودکار: ${if (direction == TxDirection.DEPOSIT) "انتقال از حساب دیگر" else "انتقال به حساب دیگر"}")
             }
             OutlinedTextField(description,{description=it},label={Text(if(direction==TxDirection.DEPOSIT)"توضیح واریز (اختیاری)" else "توضیح برداشت (اختیاری)")},supportingText={Text("مثلاً حقوق مهر، خرید سوپرمارکت، دریافت وام یا تسویه طلب")},modifier=Modifier.fillMaxWidth(),minLines=2)
             Text("پیش از ثبت، حساب، نوع جریان مالی و بابت تراکنش را بررسی کنید.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

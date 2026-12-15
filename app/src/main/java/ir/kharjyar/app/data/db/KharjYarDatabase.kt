@@ -380,7 +380,9 @@ abstract class KharjYarDatabase : RoomDatabase() {
             Triple("سود و سرمایه‌گذاری", 0xFF00897B, CategoryKind.INCOME),
             Triple("بازگشت وجه", 0xFF7CB342, CategoryKind.INCOME),
             Triple("سایر درآمدها", 0xFF9CCC65, CategoryKind.INCOME),
-            Triple("سایر هزینه‌ها", 0xFFBDBDBD, CategoryKind.EXPENSE)
+            Triple("سایر هزینه‌ها", 0xFFBDBDBD, CategoryKind.EXPENSE),
+            Triple("انتقال به حساب دیگر", 0xFFE53935, CategoryKind.EXPENSE),
+            Triple("انتقال از حساب دیگر", 0xFF2E7D32, CategoryKind.INCOME)
         )
 
         private object SeedCallback : Callback() {
@@ -396,6 +398,32 @@ abstract class KharjYarDatabase : RoomDatabase() {
 
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)
+                // Upgrade existing installations without replacing same-named user categories.
+                db.execSQL("INSERT OR IGNORE INTO categories (name, colorArgb, kind, archived, builtin, sortOrder) VALUES (?, ?, ?, 0, 1, 1000)",
+                    arrayOf("انتقال به حساب دیگر", 0xFFE53935L, CategoryKind.EXPENSE))
+                db.execSQL("INSERT OR IGNORE INTO categories (name, colorArgb, kind, archived, builtin, sortOrder) VALUES (?, ?, ?, 0, 1, 1001)",
+                    arrayOf("انتقال از حساب دیگر", 0xFF2E7D32L, CategoryKind.INCOME))
+
+                // Apply defaults to previously uncategorised transfers only. Other existing
+                // classifications remain untouched, and transfers remain excluded from income/expense.
+                db.execSQL("UPDATE transactions SET categoryId = (SELECT id FROM categories WHERE name = CASE direction WHEN 1 THEN 'انتقال به حساب دیگر' WHEN 0 THEN 'انتقال از حساب دیگر' END) WHERE nature = 3 AND direction IN (0, 1) AND categoryId IS NULL")
+                // Centralise assignment for every ingestion path, including direct DAO inserts,
+                // manual transfers, and the two sides of paired SMS transfers.
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS transfer_category_insert AFTER INSERT ON transactions
+                    WHEN NEW.nature = 3 AND NEW.direction IN (0, 1) AND NEW.categoryId IS NULL AND
+                        EXISTS (SELECT 1 FROM categories WHERE name = CASE NEW.direction WHEN 1 THEN 'انتقال به حساب دیگر' ELSE 'انتقال از حساب دیگر' END)
+                    BEGIN UPDATE transactions SET categoryId = (SELECT id FROM categories WHERE name = CASE NEW.direction WHEN 1 THEN 'انتقال به حساب دیگر' ELSE 'انتقال از حساب دیگر' END) WHERE id = NEW.id; END""")
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS transfer_category_update AFTER UPDATE OF nature, direction, categoryId ON transactions
+                    WHEN NEW.nature = 3 AND NEW.direction IN (0, 1) AND
+                        (OLD.nature != NEW.nature OR OLD.direction != NEW.direction OR NEW.categoryId IS NULL) AND
+                        EXISTS (SELECT 1 FROM categories WHERE name = CASE NEW.direction WHEN 1 THEN 'انتقال به حساب دیگر' ELSE 'انتقال از حساب دیگر' END)
+                    BEGIN UPDATE transactions SET categoryId = (SELECT id FROM categories WHERE name = CASE NEW.direction WHEN 1 THEN 'انتقال به حساب دیگر' ELSE 'انتقال از حساب دیگر' END) WHERE id = NEW.id; END""")
+                // Removing an automatically assigned transfer category when a suggested transfer
+                // is reverted prevents it from becoming an expense/income category by mistake.
+                db.execSQL("""CREATE TRIGGER IF NOT EXISTS transfer_category_revert AFTER UPDATE OF nature ON transactions
+                    WHEN OLD.nature = 3 AND NEW.nature != 3 AND NEW.categoryId = OLD.categoryId AND
+                        OLD.categoryId = (SELECT id FROM categories WHERE name = CASE OLD.direction WHEN 1 THEN 'انتقال به حساب دیگر' ELSE 'انتقال از حساب دیگر' END)
+                    BEGIN UPDATE transactions SET categoryId = NULL WHERE id = NEW.id; END""")
                 // Consolidate all former built-in transport/vehicle variants into one active
                 // category while preserving IDs referenced by historical transactions.
                 val variants = arrayOf("حمل‌ونقل", "حمل و نقل", "حمل‌ونقل (خودرو)", "تعمیر و نگهداری خودرو", "حمل و نقل و خودرو")

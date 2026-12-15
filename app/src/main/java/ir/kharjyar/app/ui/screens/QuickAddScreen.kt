@@ -918,6 +918,7 @@ fun QuickAddScreen(viewModel: AppViewModel, nav: NavHostController) {
                     if (p.transferToOwn) activeAccounts.firstOrNull { it.id == p.targetAccountId }?.bankName?.takeIf { it.isNotBlank() }?.let { Text("بانک حساب مقابل: $it") }
                 }
                 if (p.nature != ir.kharjyar.app.data.db.TxNature.TRANSFER) Text("دسته‌بندی: ${p.categoryName ?: "انتخاب نشده"}")
+                else Text("دسته‌بندی خودکار: ${if (p.direction == TxDirection.DEPOSIT) "انتقال از حساب دیگر" else "انتقال به حساب دیگر"}")
                 Text("تاریخ: ${if (p.dateExplicit || p.dateAssumedToday) "${p.date.year}/${p.date.month}/${p.date.day}${if (p.dateAssumedToday) " (امروز، پیش‌فرض)" else ""}" else "مشخص نشده"}")
                 if (p.description.isNotBlank()) Text("شرح: ${p.description}")
                 if (p.counterparty.isNotBlank()) Text("فروشگاه: ${p.counterparty}")

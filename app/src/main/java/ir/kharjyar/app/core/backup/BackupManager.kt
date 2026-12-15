@@ -177,6 +177,14 @@ class BackupManager(
             }
             payload.senders.forEach { repo.accountDao.insertSender(it.toEntity()) }
             payload.categories.forEach { repo.categoryDao.insert(it.toEntity()) }
+            // Older backups predate the automatic transfer categories. Recreate only missing
+            // defaults after restoring their IDs and before inserting transaction rows.
+            val categoryNames = repo.categoryDao.allOnce().map { it.name }.toSet()
+            ir.kharjyar.app.data.db.KharjYarDatabase.DEFAULT_CATEGORIES
+                .filter { it.first in setOf("انتقال به حساب دیگر", "انتقال از حساب دیگر") && it.first !in categoryNames }
+                .forEach { (name, color, kind) ->
+                    repo.categoryDao.insert(ir.kharjyar.app.data.db.CategoryEntity(name = name, colorArgb = color, kind = kind, builtin = true))
+                }
             payload.rules.forEach { repo.categoryDao.insertRule(it.toEntity()) }
             payload.transferGroups.forEach { repo.transferDao.insert(it.toEntity()) }
             payload.smsQueue.forEach { repo.smsDao.insertIgnore(it.toEntity()) }

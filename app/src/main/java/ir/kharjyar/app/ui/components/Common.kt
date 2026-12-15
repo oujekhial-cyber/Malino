@@ -59,7 +59,8 @@ fun MoneyText(
 @Composable
 fun DirectionBadge(direction: Int, nature: Int, modifier: Modifier = Modifier) {
     val (icon, label, color) = when {
-        nature == TxNature.TRANSFER -> Triple(Icons.Filled.SwapHoriz, "انتقال", MaterialTheme.colorScheme.tertiary)
+        nature == TxNature.TRANSFER && direction == TxDirection.DEPOSIT -> Triple(Icons.Filled.SwapHoriz, "انتقال ورودی", LocalAppSkin.current.incomeColor)
+        nature == TxNature.TRANSFER -> Triple(Icons.Filled.SwapHoriz, "انتقال خروجی", LocalAppSkin.current.expenseColor)
         direction == TxDirection.DEPOSIT -> Triple(Icons.Filled.CallReceived, "واریز", LocalAppSkin.current.incomeColor)
         else -> Triple(Icons.Filled.CallMade, "برداشت", LocalAppSkin.current.expenseColor)
     }
