@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "ir.kharjyar.app"
         // Android 12 (API 31) and newer.
-        minSdk = 30
+        minSdk = 31
         targetSdk = 35
         versionCode = 13
         versionName = "1.0.12"
