@@ -93,6 +93,25 @@ private data class ReportSlice(val id: Long?, val name: String, val amount: Long
 
 @Composable
 fun ReportsScreen(viewModel: AppViewModel) {
+    var selectedTab by remember { mutableStateOf(0) }
+    val allTx by viewModel.allTransactions.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
+            listOf("گزارش‌های اصلی", "بودجه ماهانه", "مقایسه بازه‌ها").forEachIndexed { index, title ->
+                androidx.compose.material3.Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(title) })
+            }
+        }
+        when (selectedTab) {
+            0 -> MainReportsScreen(viewModel)
+            1 -> BudgetReportScreen(viewModel, allTx, categories)
+            else -> ComparisonReportScreen(viewModel, allTx)
+        }
+    }
+}
+
+@Composable
+private fun MainReportsScreen(viewModel: AppViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsState()
@@ -266,7 +285,6 @@ fun ReportsScreen(viewModel: AppViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        MonthlyInsightsSection(viewModel, allTx, categories)
         // ---------- بازه زمانی: نوار بخش‌بندی‌شده ----------
         SegmentedRange(
             options = RangeKind.entries.toList(),

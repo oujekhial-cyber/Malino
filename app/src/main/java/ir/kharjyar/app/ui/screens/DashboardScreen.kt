@@ -484,6 +484,19 @@ fun DashboardScreen(viewModel: AppViewModel, nav: NavHostController) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            val budgetToday = PersianDate.today()
+            val monthLimit = settings.monthlyBudgets[budgetToday.year.toLong() * 100 + budgetToday.month]
+            val monthExpense = ir.kharjyar.app.core.report.monthSummary(allTx, budgetToday).expense
+            if (monthLimit != null && monthExpense.toDouble() / monthLimit >= 0.8) item {
+                SkinCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        val message = when { monthExpense > monthLimit -> "از بودجه ماه عبور کرده‌اید"; monthExpense == monthLimit -> "به سقف بودجه ماه رسیده‌اید"; else -> "هشدار: به سقف بودجه ماه نزدیک شده‌اید" }
+                        Text(message, style=MaterialTheme.typography.titleSmall, color=MaterialTheme.colorScheme.error)
+                        if (amountVisible) Text("${Money.format(monthExpense,settings.moneyUnit)} از ${Money.format(monthLimit,settings.moneyUnit)}", style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={nav.navigate("reports")}) { Text("بررسی گزارش بودجه") }
+                    }
+                }
+            }
             if (showBackupReminder) item {
                 SkinCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

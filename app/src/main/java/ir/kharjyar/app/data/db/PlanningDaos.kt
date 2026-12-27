@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
  @Query("SELECT * FROM loans") suspend fun allLoansOnce():List<LoanEntity>
  @Query("SELECT * FROM loan_installments") suspend fun allInstallmentsOnce():List<LoanInstallmentEntity>
  @Query("SELECT * FROM loans WHERE deletedAt IS NULL ORDER BY closed, nextDueAt") fun observeLoans():Flow<List<LoanEntity>>
+ @Query("SELECT * FROM loans") fun observeAllIncludingTrash():Flow<List<LoanEntity>>
  @Query("SELECT * FROM loan_installments WHERE loanId IN (SELECT id FROM loans WHERE deletedAt IS NULL) ORDER BY dueAt") fun observeInstallments():Flow<List<LoanInstallmentEntity>>
  @Query("UPDATE loans SET deletedAt=:at WHERE id=:id AND deletedAt IS NULL") suspend fun trash(id:Long,at:Long)
  @Query("UPDATE loans SET deletedAt=NULL WHERE id=:id") suspend fun restore(id:Long)

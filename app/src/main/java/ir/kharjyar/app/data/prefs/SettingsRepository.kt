@@ -114,6 +114,7 @@ data class AppSettings(
     val showHomeSummaryCard: Boolean = true,
     /** سقف ماهانه ریالی برای هر دسته، تکرارشونده در همه ماه‌ها. */
     val categoryBudgets: Map<Long, Long> = emptyMap(),
+    val monthlyBudgets: Map<Long, Long> = emptyMap(),
     val homeShortcuts: List<String> = DEFAULT_HOME_SHORTCUTS,
     val bankFeePercent: Float = 1f,
     val dashboardAccountOrder: List<Long> = emptyList(),
@@ -185,6 +186,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_HOME_SUMMARY_CARD = booleanPreferencesKey("show_home_summary_card")
         val HOME_SHORTCUTS = stringPreferencesKey("home_shortcuts")
         val CATEGORY_BUDGETS = stringPreferencesKey("category_budgets")
+        val MONTHLY_BUDGETS = stringPreferencesKey("monthly_budgets")
         val BANK_FEE_PERCENT = floatPreferencesKey("bank_fee_percent_decimal")
         val BANK_FEE_PERCENT_LEGACY = intPreferencesKey("bank_fee_percent")
         val DASHBOARD_ACCOUNT_ORDER = stringPreferencesKey("dashboard_account_order")
@@ -246,6 +248,7 @@ class SettingsRepository(private val context: Context) {
             amountsVisible = p[Keys.AMOUNTS_VISIBLE] ?: true,
             showHomeSummaryCard = p[Keys.SHOW_HOME_SUMMARY_CARD] ?: true,
             categoryBudgets = parseCategoryBudgets(p[Keys.CATEGORY_BUDGETS].orEmpty()),
+            monthlyBudgets = parseCategoryBudgets(p[Keys.MONTHLY_BUDGETS].orEmpty()),
             homeShortcuts = p[Keys.HOME_SHORTCUTS]?.let(::parseHomeShortcuts) ?: DEFAULT_HOME_SHORTCUTS,
             bankFeePercent = (p[Keys.BANK_FEE_PERCENT] ?: p[Keys.BANK_FEE_PERCENT_LEGACY]?.toFloat() ?: 1f).coerceIn(0f, 100f),
             dashboardAccountOrder = p[Keys.DASHBOARD_ACCOUNT_ORDER]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
@@ -286,6 +289,14 @@ class SettingsRepository(private val context: Context) {
         val values = parseCategoryBudgets(p[Keys.CATEGORY_BUDGETS].orEmpty()).toMutableMap()
         if (amountRial == null || amountRial <= 0) values.remove(categoryId) else values[categoryId] = amountRial
         p[Keys.CATEGORY_BUDGETS] = encodeCategoryBudgets(values)
+    }
+
+    suspend fun setMonthlyBudget(year: Int, month: Int, amountRial: Long?) = edit { p ->
+        require(year in 1..3177 && month in 1..12)
+        val key = year.toLong() * 100 + month
+        val values = parseCategoryBudgets(p[Keys.MONTHLY_BUDGETS].orEmpty()).toMutableMap()
+        if (amountRial == null || amountRial <= 0) values.remove(key) else values[key] = amountRial
+        p[Keys.MONTHLY_BUDGETS] = encodeCategoryBudgets(values)
     }
 
     suspend fun setWidgetShowNumbers(v: Boolean) = edit { it[Keys.WIDGET_NUMBERS] = v }
@@ -370,7 +381,7 @@ class SettingsRepository(private val context: Context) {
             "dashboard_account_order" to s.dashboardAccountOrder.joinToString(","), "vehicle_order" to s.vehicleOrder.joinToString(","), "w_title_align" to s.widgetTitleAlign.name, "w_values_align" to s.widgetValuesAlign.name, "w_values_valign" to s.widgetValuesVAlign.name, "w_clock_align" to s.widgetClockAlign.name,
             "w_title_valign" to s.widgetTitleVAlign.name, "w_clock_valign" to s.widgetClockVAlign.name, "w_dates_below" to s.widgetDatesBelowClock.toString(),
             "w_clock_offset_y" to s.widgetClockOffsetY.toString(), "w_title_offset_y" to s.widgetTitleOffsetY.toString(),
-            "category_budgets" to encodeCategoryBudgets(s.categoryBudgets), "home_shortcuts" to s.homeShortcuts.joinToString(","),
+            "category_budgets" to encodeCategoryBudgets(s.categoryBudgets), "monthly_budgets" to encodeCategoryBudgets(s.monthlyBudgets), "home_shortcuts" to s.homeShortcuts.joinToString(","),
             "weather_city" to ir.kharjyar.app.weather.WeatherService.city(context), "weather_province" to (ir.kharjyar.app.weather.WeatherService.province(context) ?: ""), "civic_sms_window_days" to s.civicSmsWindowDays.toString()
         )
     }
@@ -401,6 +412,7 @@ class SettingsRepository(private val context: Context) {
             bool("widget_auto_pin",Keys.WIDGET_AUTO_PIN); bool("secure_screen",Keys.SECURE_SCREEN); enum("digit_style",Keys.DIGIT_STYLE,DigitStyle.entries.toTypedArray())
             map["home_shortcuts"]?.let { p[Keys.HOME_SHORTCUTS] = parseHomeShortcuts(it).joinToString(",") }
             map["category_budgets"]?.let { p[Keys.CATEGORY_BUDGETS] = encodeCategoryBudgets(parseCategoryBudgets(it)) }
+            map["monthly_budgets"]?.let { p[Keys.MONTHLY_BUDGETS] = encodeCategoryBudgets(parseCategoryBudgets(it)) }
             bool("card_shine",Keys.CARD_SHINE); int("app_font_scale",Keys.APP_FONT_SCALE,85..130); bool("amounts_visible",Keys.AMOUNTS_VISIBLE); bool("show_home_summary_card",Keys.SHOW_HOME_SUMMARY_CARD); float("bank_fee_percent",Keys.BANK_FEE_PERCENT,0f..100f)
             map["dashboard_account_order"]?.let { p[Keys.DASHBOARD_ACCOUNT_ORDER]=it }; map["vehicle_order"]?.let { p[Keys.VEHICLE_ORDER]=it }; enum("w_title_align",Keys.W_TITLE_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_align",Keys.W_VALUES_ALIGN,WidgetAlign.entries.toTypedArray()); enum("w_values_valign",Keys.W_VALUES_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_align",Keys.W_CLOCK_ALIGN,WidgetAlign.entries.toTypedArray())
             enum("w_title_valign",Keys.W_TITLE_VALIGN,WidgetVAlign.entries.toTypedArray()); enum("w_clock_valign",Keys.W_CLOCK_VALIGN,WidgetVAlign.entries.toTypedArray()); bool("w_dates_below",Keys.W_DATES_BELOW)

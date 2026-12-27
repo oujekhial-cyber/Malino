@@ -81,6 +81,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
     var voiceError by remember { mutableStateOf<String?>(null) }
     var showVoice by remember { mutableStateOf(false) }
     var savingTransfer by remember { mutableStateOf(false) }
+    var offerLoanAfterSave by remember { mutableStateOf(false) }
     var counterpartChoice by remember(txId) { mutableStateOf(CounterpartChoice.LATER) }
     var counterpartAccount by remember(txId) { mutableStateOf<Long?>(null) }
     var counterpartTx by remember(txId) { mutableStateOf<Long?>(null) }
@@ -300,7 +301,8 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                             ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context)
                             // ثبت تراکنش باید بی‌وقفه تمام شود؛ ساخت و مدیریت قانون‌های
                             // خودکار فقط از بخش اختصاصی دسته‌بندی‌ها انجام می‌شود.
-                            nav.popBackStack()
+                            if (direction == TxDirection.DEPOSIT && nature != TxNature.TRANSFER && categories.firstOrNull { it.id == categoryId }?.name?.trim() == "وام" && viewModel.repo.db.loanDao().otherPrincipalLinks(t.id, 0L) == 0 && viewModel.repo.db.loanDao().installmentLinks(t.id) == 0) offerLoanAfterSave = true
+                            else nav.popBackStack()
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) { error = e.message ?: "ثبت انتقال انجام نشد" }
                             finally { savingTransfer = false }
@@ -309,7 +311,7 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !savingTransfer
+            enabled = !savingTransfer && !offerLoanAfterSave
         ) { Text(if (isPending) "تأیید و ثبت" else "ذخیره تغییرات") }
 
         if (isPending) {
@@ -324,6 +326,17 @@ fun TransactionEditScreen(viewModel: AppViewModel, nav: NavHostController, txId:
             }
         }
     }
+
+    if (offerLoanAfterSave) AlertDialog(
+        onDismissRequest = { offerLoanAfterSave = false; nav.popBackStack() },
+        title = { Text("تکمیل وام دریافتی") },
+        text = { Text("تراکنش ذخیره شد. اطلاعات وام را تکمیل می‌کنید؟ واریز دوباره ثبت نمی‌شود؛ بعداً نیز از صفحه وام‌ها قابل تکمیل است.") },
+        confirmButton = { TextButton(onClick = {
+            viewModel.prepareObligationDraft(AppViewModel.PendingObligationDraft("loan_borrowed", Money.inputToRial(amountText,settings.moneyUnit) ?: t.amountRial, t.counterparty, "", "وام دریافتی", t.id))
+            offerLoanAfterSave = false; nav.popBackStack(); nav.navigate("loans")
+        }) { Text("تکمیل وام") } },
+        dismissButton = { TextButton(onClick = { offerLoanAfterSave = false; nav.popBackStack() }) { Text("بعداً") } }
+    )
 
     if (showApplyToBalance) {
         AlertDialog(

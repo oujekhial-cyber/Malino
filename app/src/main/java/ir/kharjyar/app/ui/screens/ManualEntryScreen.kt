@@ -34,6 +34,7 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
  val context=androidx.compose.ui.platform.LocalContext.current;val settings by viewModel.settings.collectAsState();val accounts by viewModel.accounts.collectAsState();val categories by viewModel.categories.collectAsState();val defaultAccount by viewModel.defaultAccount.collectAsState();val allTx by viewModel.allTransactions.collectAsState();val scope=rememberCoroutineScope();val skin=LocalAppSkin.current
  val active=accounts.filter{!it.archived};var accountId by remember{mutableStateOf<Long?>(null)};var amountText by remember{mutableStateOf("")};var direction by remember{mutableStateOf(presetDirection?:TxDirection.WITHDRAW)};var nature by remember{mutableStateOf(if((presetDirection?:TxDirection.WITHDRAW)==TxDirection.DEPOSIT)TxNature.INCOME else TxNature.EXPENSE)};var categoryId by remember{mutableStateOf<Long?>(null)};var description by remember{mutableStateOf("")};var transferToOwn by remember{mutableStateOf(true)};var targetAccountId by remember{mutableStateOf<Long?>(null)};var detailsOpen by remember{mutableStateOf(false)};var error by remember{mutableStateOf<String?>(null)};var receiptPath by remember{mutableStateOf("")}
  var savingTransfer by remember { mutableStateOf(false) }
+ var savedLoanTransaction by remember { mutableStateOf<Long?>(null) }
  var counterpartChoice by remember { mutableStateOf(CounterpartChoice.LATER) }; var existingCounterpartId by remember { mutableStateOf<Long?>(null) }
  val now=remember{PersianDate.nowHourMinute()};var date by remember{mutableStateOf(PersianDate.today())};var hour by remember{mutableStateOf(now.first)};var minute by remember{mutableStateOf(now.second)}
  LaunchedEffect(active,defaultAccount){if(accountId==null)accountId=defaultAccount?.id?.takeIf{id->active.any{it.id==id}}?:active.firstOrNull()?.id}
@@ -100,17 +101,29 @@ fun ManualEntryScreen(viewModel:AppViewModel,nav:NavHostController,presetDirecti
         nature=if(presetTransfer)TxNature.TRANSFER else nature,categoryId=if(transfer)null else categoryId,
         description=description.trim(),occurredAt=at,counterparty=if(transfer)"حساب شخص دیگر" else "")
        if(receiptPath.isNotBlank())viewModel.repo.db.transactionAttachmentDao().insert(TransactionAttachmentEntity(transactionId=savedId,imagePath=receiptPath,createdAt=System.currentTimeMillis()))
-       ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context);showSavedMessage(context,"تراکنش");nav.popBackStack()
+       ir.kharjyar.app.widget.WidgetUpdater.requestUpdate(context);showSavedMessage(context,"تراکنش")
+       if (!transfer && direction == TxDirection.DEPOSIT && categories.firstOrNull { it.id == categoryId }?.name?.trim() == "وام") savedLoanTransaction = savedId
+       else nav.popBackStack()
       } catch (e: kotlinx.coroutines.CancellationException) { throw e }
       catch (e: Exception) { error=e.message ?: "ثبت تراکنش انجام نشد" }
       finally { savingTransfer=false }
      } }
 
     }
-   },enabled=!savingTransfer,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=tint)){Icon(Icons.Filled.Check,null);Spacer(Modifier.width(7.dp));Text(if(presetTransfer)"ثبت انتقال" else "ثبت تراکنش",fontWeight=FontWeight.Bold)}
+   },enabled=!savingTransfer && savedLoanTransaction == null,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=tint)){Icon(Icons.Filled.Check,null);Spacer(Modifier.width(7.dp));Text(if(presetTransfer)"ثبت انتقال" else "ثبت تراکنش",fontWeight=FontWeight.Bold)}
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton({nav.navigate("smsPaste")}){Icon(Icons.Filled.Sms,null,Modifier.size(17.dp));Spacer(Modifier.width(5.dp));Text("از پیامک")}}
   }
  }
+ savedLoanTransaction?.let { id ->
+  AlertDialog(onDismissRequest={ savedLoanTransaction=null; nav.popBackStack() }, title={Text("تکمیل وام دریافتی")},
+   text={Text("تراکنش ثبت شد. اطلاعات وام را هم اکنون تکمیل می‌کنید؟ این واریز دوباره ثبت نمی‌شود؛ بعداً نیز از ویرایش تراکنش یا صفحه وام‌ها قابل تکمیل است.")},
+   confirmButton={TextButton(onClick={
+    viewModel.prepareObligationDraft(AppViewModel.PendingObligationDraft("loan_borrowed", Money.inputToRial(amountText,settings.moneyUnit) ?: 0L, "", "", "وام دریافتی", id))
+    savedLoanTransaction=null; nav.popBackStack(); nav.navigate("loans")
+   }){Text("تکمیل وام")}},
+   dismissButton={TextButton(onClick={savedLoanTransaction=null;nav.popBackStack()}){Text("بعداً")}})
+ }
+
 }
 
 @Composable private fun SimpleDirectionSelector(selected:Int,onSelect:(Int)->Unit){val skin=LocalAppSkin.current;Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(.55f),RoundedCornerShape(18.dp)).padding(5.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){DirectionChoice("برداشت","پول از حساب کم شد",Icons.Filled.CallMade,skin.expenseColor,selected==TxDirection.WITHDRAW,Modifier.weight(1f)){onSelect(TxDirection.WITHDRAW)};DirectionChoice("واریز","پول به حساب آمد",Icons.Filled.CallReceived,skin.incomeColor,selected==TxDirection.DEPOSIT,Modifier.weight(1f)){onSelect(TxDirection.DEPOSIT)}}}

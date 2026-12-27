@@ -380,6 +380,7 @@ abstract class KharjYarDatabase : RoomDatabase() {
             Triple("سود و سرمایه‌گذاری", 0xFF00897B, CategoryKind.INCOME),
             Triple("بازگشت وجه", 0xFF7CB342, CategoryKind.INCOME),
             Triple("سایر درآمدها", 0xFF9CCC65, CategoryKind.INCOME),
+            Triple("وام", 0xFF5C6BC0, CategoryKind.BOTH),
             Triple("سایر هزینه‌ها", 0xFFBDBDBD, CategoryKind.EXPENSE),
             Triple("انتقال به حساب دیگر", 0xFFE53935, CategoryKind.EXPENSE),
             Triple("انتقال از حساب دیگر", 0xFF2E7D32, CategoryKind.INCOME)
@@ -398,6 +399,7 @@ abstract class KharjYarDatabase : RoomDatabase() {
 
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)
+                db.execSQL("INSERT OR IGNORE INTO categories (name, colorArgb, kind, archived, builtin, sortOrder) VALUES (?, ?, ?, 0, 1, 1002)", arrayOf("وام", 0xFF5C6BC0L, CategoryKind.BOTH))
                 // Upgrade existing installations without replacing same-named user categories.
                 db.execSQL("INSERT OR IGNORE INTO categories (name, colorArgb, kind, archived, builtin, sortOrder) VALUES (?, ?, ?, 0, 1, 1000)",
                     arrayOf("انتقال به حساب دیگر", 0xFFE53935L, CategoryKind.EXPENSE))

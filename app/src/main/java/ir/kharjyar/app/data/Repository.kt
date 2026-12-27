@@ -597,6 +597,11 @@ class Repository(val db: KharjYarDatabase, private val context: Context? = null)
         var groupId: Long? = null
         db.withTransaction {
             val tx = txDao.byId(txId) ?: error("تراکنش پیدا نشد")
+            if (db.loanDao().otherPrincipalLinks(txId, 0L) > 0) {
+                require(amountRial == tx.amountRial && direction == tx.direction && nature != TxNature.TRANSFER && accountId == tx.accountId) {
+                    "این تراکنش به وام متصل است؛ برای تغییر مبلغ یا حساب ابتدا وام را بررسی کنید"
+                }
+            }
             val opposite = if (direction == TxDirection.DEPOSIT) TxDirection.WITHDRAW else TxDirection.DEPOSIT
             val wantsCounterpart = counterpartAccountId != null || existingCounterpartId != null
             require(!wantsCounterpart || nature == TxNature.TRANSFER) { "نوع تراکنش باید انتقال باشد" }

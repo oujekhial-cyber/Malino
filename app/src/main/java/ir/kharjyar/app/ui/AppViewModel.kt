@@ -40,7 +40,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val amountRial: Long,
         val party: String,
         val accountHint: String,
-        val title: String
+        val title: String,
+        val principalTransactionId: Long? = null
     )
 
     data class PendingFeatureCommand(

@@ -62,8 +62,10 @@ internal fun calculateLoanPlan(principalRial:Long,annualRatePercent:Double,month
 @Composable
 fun LoansScreen(vm:AppViewModel,initialLoanId:Long?=null,initialInstallmentId:Long?=null) {
  val loans by vm.loans.collectAsState()
+ val loansIncludingTrash by remember(vm) { vm.repo.db.loanDao().observeAllIncludingTrash() }.collectAsState(initial = emptyList())
  val installments by vm.loanInstallments.collectAsState()
  val accounts by vm.accounts.collectAsState()
+ val categories by vm.categories.collectAsState()
  val transactions by vm.allTransactions.collectAsState()
  val trashedTransactions by remember(vm) { vm.repo.txDao.observeTrash() }.collectAsState(initial = emptyList())
  val settings by vm.settings.collectAsState()
@@ -112,6 +114,20 @@ fun LoansScreen(vm:AppViewModel,initialLoanId:Long?=null,initialInstallmentId:Lo
     FilterChip(filter==null,{filter=null},{Text("همه")})
     FilterChip(filter==LoanKind.LENT,{filter=LoanKind.LENT},{Text("وام‌های پرداختی")})
     FilterChip(filter==LoanKind.BORROWED,{filter=LoanKind.BORROWED},{Text("وام‌های دریافتی")})
+   }
+   val loanCategoryIds = categories.filter { it.name.trim() == "وام" }.map { it.id }.toSet()
+   val linkedIds = loansIncludingTrash.mapNotNull { it.principalTransactionId }.toSet()
+   val candidates = transactions.filter { it.status == TxStatus.CONFIRMED && it.direction == TxDirection.DEPOSIT && it.nature != TxNature.TRANSFER && it.transferGroupId == null && it.categoryId in loanCategoryIds && it.id !in linkedIds }
+   if (candidates.isNotEmpty()) {
+    Text("واریزهای وام برای تکمیل", style=MaterialTheme.typography.titleMedium)
+    candidates.forEach { tx ->
+     OutlinedButton(onClick = {
+      vm.prepareObligationDraft(AppViewModel.PendingObligationDraft("loan_borrowed",tx.amountRial,tx.counterparty,"","وام دریافتی",tx.id))
+      entryKind=LoanKind.BORROWED
+     }, modifier=Modifier.fillMaxWidth()) {
+      Text("تکمیل وام: ${Money.format(tx.amountRial,settings.moneyUnit)} — ${accounts.firstOrNull { it.id == tx.accountId }?.title.orEmpty()} — ${PersianDate.fromMillis(tx.occurredAt).format()}")
+     }
+    }
    }
    if(shown.isEmpty()) Text("هنوز وام یا برنامه اقساطی ثبت نشده است.",modifier=Modifier.padding(vertical=24.dp))
    shown.forEach { loan ->
@@ -462,32 +478,35 @@ private fun LoanEntryPage(vm:AppViewModel,kind:Int,draft:AppViewModel.PendingObl
  val scope=rememberCoroutineScope()
  var title by remember(draft) { mutableStateOf(draft?.let{d->d.title.ifBlank{"وام ${d.party}"}}.orEmpty()) }
  var party by remember(draft) { mutableStateOf(draft?.party.orEmpty()) }
- var principal by remember(draft,settings.moneyUnit) { mutableStateOf(draft?.amountRial?.let{if(settings.moneyUnit==ir.kharjyar.app.core.money.MoneyUnit.TOMAN)(it/10).toString()else it.toString()}.orEmpty()) }
+ val principalUnit = if (draft?.principalTransactionId != null && draft.amountRial % 10L != 0L) ir.kharjyar.app.core.money.MoneyUnit.RIAL else settings.moneyUnit
+ var principal by remember(draft,principalUnit) { mutableStateOf(draft?.amountRial?.let{if(principalUnit==ir.kharjyar.app.core.money.MoneyUnit.TOMAN)(it/10).toString()else it.toString()}.orEmpty()) }
  var annualRate by remember { mutableStateOf("") }
  var count by remember { mutableStateOf("12") }
  var firstDue by remember { mutableStateOf(PersianDate.today().plusDays(30)) }
- var registerAccountTransaction by remember(draft) { mutableStateOf(draft!=null) }
+ val existingPrincipalId = draft?.principalTransactionId
+ var registerAccountTransaction by remember(draft) { mutableStateOf(draft!=null && existingPrincipalId==null) }
  var saving by remember { mutableStateOf(false) }
  var saveError by remember { mutableStateOf<String?>(null) }
  var accountId by remember(draft) { mutableStateOf(activeAccounts.firstOrNull{a->draft?.accountHint?.let{h->h.contains(a.title)||h.contains(a.bankName)}==true}?.id) }
  val lent=kind==LoanKind.LENT
  val accent=if(lent) Color(0xFF1B8F52) else Color(0xFFD33B45)
- val principalRial=Money.inputToRial(principal,settings.moneyUnit)
+ val principalRial=Money.inputToRial(principal,principalUnit)
  val months=count.toIntOrNull()
  val rate=annualRate.toDoubleOrNull()?:0.0
  val plan=runCatching{if(principalRial!=null&&months!=null)calculateLoanPlan(principalRial,rate,months)else null}.getOrNull()
  Column(Modifier.fillMaxSize().background(managementPageBackground()).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   TextButton(onCancel) { ManagementBackIcon();Text("بازگشت به فهرست") }
-  ModernSummaryHero(if(lent)"ثبت وام پرداختی" else "ثبت وام دریافتی","مشخصات و برنامه اقساط",accent,listOf(SummaryMetric("اصل مبلغ",Money.inputToRial(principal,settings.moneyUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",accent,Icons.Filled.Payments),SummaryMetric("تعداد اقساط",Digits.toPersian(count.ifBlank{"—"}),MaterialTheme.colorScheme.primary,Icons.Filled.CalendarMonth)),Icons.Filled.Savings)
+  ModernSummaryHero(if(lent)"ثبت وام پرداختی" else "ثبت وام دریافتی","مشخصات و برنامه اقساط",accent,listOf(SummaryMetric("اصل مبلغ",Money.inputToRial(principal,principalUnit)?.let{Money.format(it,settings.moneyUnit)}?:"—",accent,Icons.Filled.Payments),SummaryMetric("تعداد اقساط",Digits.toPersian(count.ifBlank{"—"}),MaterialTheme.colorScheme.primary,Icons.Filled.CalendarMonth)),Icons.Filled.Savings)
   OutlinedTextField(title,{title=it},label={Text("عنوان وام")},modifier=Modifier.fillMaxWidth())
   OutlinedTextField(party,{party=it},label={Text(if(lent)"نام وام‌گیرنده" else "بانک یا وام‌دهنده")},modifier=Modifier.fillMaxWidth())
-  AmountTextField(principal,{principal=it},"اصل مبلغ",Modifier.fillMaxWidth(),unit=settings.moneyUnit)
+  if (existingPrincipalId != null) Text("واریز قبلاً ثبت شده است و دوباره ثبت نمی‌شود. مبلغ و حساب باید با تراکنش موجود برابر بماند.")
+  AmountTextField(principal,{principal=it},"اصل مبلغ",Modifier.fillMaxWidth(),unit=principalUnit)
   OutlinedTextField(annualRate,{annualRate=Digits.normalize(it).filter{c->c.isDigit()||c=='.'}.take(6)},label={Text("درصد سود سالانه")},supportingText={Text("برای وام بدون سود، صفر وارد کنید")},modifier=Modifier.fillMaxWidth(),singleLine=true)
   OutlinedTextField(count,{count=Digits.normalize(it).filter(Char::isDigit).take(3)},label={Text("مدت بازپرداخت (ماه)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
   plan?.let{Card(colors=CardDefaults.cardColors(containerColor=accent.copy(.09f)),border=BorderStroke(1.dp,accent.copy(.28f))){Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("محاسبه خودکار اقساط",fontWeight=FontWeight.Bold,color=accent);Text("مبلغ تقریبی هر قسط: ${Money.format(it.monthlyRial,settings.moneyUnit)}");Text("سود کل: ${Money.format(it.interestRial,settings.moneyUnit)}");Text("جمع بازپرداخت: ${Money.format(it.totalRial,settings.moneyUnit)}");Text("قسط آخر ممکن است برای اصلاح گرد کردن چند ریال متفاوت باشد.",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}
   Text("موعد اولین قسط")
   PersianDateField(firstDue,{firstDue=it})
-  Card(colors=CardDefaults.cardColors(containerColor=accent.copy(.08f))){Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+  if (existingPrincipalId == null) Card(colors=CardDefaults.cardColors(containerColor=accent.copy(.08f))){Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("ثبت اصل وام در حساب");Text(if(lent)"مبلغ از حساب کم می‌شود و هزینه نیست" else "مبلغ به حساب اضافه می‌شود و درآمد نیست",style=MaterialTheme.typography.bodySmall)};Switch(registerAccountTransaction,{registerAccountTransaction=it;if(it&&accountId==null)accountId=activeAccounts.firstOrNull()?.id},enabled=activeAccounts.isNotEmpty())}
    if(registerAccountTransaction) ComboBox(if(lent)"حساب پرداخت وام" else "حساب دریافت وام",activeAccounts.map{it.id},accountId,{accountId=it},labelOf={id->activeAccounts.firstOrNull{it.id==id}?.title?:"انتخاب حساب"})
   }}
@@ -502,7 +521,13 @@ private fun LoanEntryPage(vm:AppViewModel,kind:Int,draft:AppViewModel.PendingObl
      val original=principalRial?:error("اصل وام نامعتبر است")
      vm.repo.db.withTransaction {
       val dao=vm.repo.db.loanDao()
-      val loan=LoanEntity(title=title.trim(),party=party.trim(),kind=kind,principalRial=original,installmentAmountRial=calculated.monthlyRial,installmentCount=number,startAt=System.currentTimeMillis(),nextDueAt=firstDue.startOfDayMillis(),annualInterestRatePercent=rate,termMonths=number,totalRepayableRial=calculated.totalRial)
+      val principalTx = existingPrincipalId?.let { id ->
+       val tx = vm.repo.txDao.byId(id) ?: error("تراکنش واریز پیدا نشد")
+       require(kind == LoanKind.BORROWED && tx.status == TxStatus.CONFIRMED && tx.direction == TxDirection.DEPOSIT && tx.nature != TxNature.TRANSFER && tx.transferGroupId == null && tx.amountRial == original) { "مبلغ واریز با مبلغ وام مطابقت ندارد" }
+       require(dao.otherPrincipalLinks(id, 0L) == 0 && dao.installmentLinks(id) == 0) { "تراکنش از قبل به وام یا قسط متصل است" }
+       tx
+      }
+      val loan=LoanEntity(title=title.trim(),party=party.trim(),kind=kind,principalRial=original,installmentAmountRial=calculated.monthlyRial,installmentCount=number,startAt=principalTx?.occurredAt ?: System.currentTimeMillis(),nextDueAt=firstDue.startOfDayMillis(),annualInterestRatePercent=rate,termMonths=number,totalRepayableRial=calculated.totalRial,principalTransactionId=principalTx?.id)
       val loanId=dao.insertLoan(loan)
       dao.insertInstallments(calculated.installments.mapIndexed { index,amountRial -> LoanInstallmentEntity(loanId=loanId,number=index+1,amountRial=amountRial,dueAt=firstDue.plusMonths(index).startOfDayMillis()) })
       if(registerAccountTransaction){
@@ -515,7 +540,7 @@ private fun LoanEntryPage(vm:AppViewModel,kind:Int,draft:AppViewModel.PendingObl
      if(registerAccountTransaction)accountId?.let{vm.repo.refreshAccountBalanceSnapshot(it)}
      showSavedMessage(context,"وام و برنامه اقساط")
      onDone()
-    }catch(cancelled:CancellationException){throw cancelled}catch(error:Exception){saveError="ثبت وام انجام نشد؛ اطلاعات و حساب انتخاب‌شده را بررسی کنید."}finally{saving=false}
+    }catch(cancelled:CancellationException){throw cancelled}catch(error:Exception){saveError=error.message ?: "ثبت وام انجام نشد؛ اطلاعات و حساب انتخاب‌شده را بررسی کنید."}finally{saving=false}
    }
   },enabled=!saving&&title.isNotBlank()&&party.isNotBlank()&&plan!=null&&rate>=0&&(!registerAccountTransaction||accountId!=null),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.5.dp,accent)) {
    Text("ثبت وام و برنامه اقساط")
